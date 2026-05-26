@@ -1,62 +1,548 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { Trophy, RotateCcw, Share2, ShieldCheck, Users, BarChart3, Play, Plus, Lock, Eye, Zap, GripVertical, Settings2, UserPlus, Trash2, Moon, Sun, Baby, Flag } from "lucide-react";
+import {
+  Trophy,
+  RotateCcw,
+  Share2,
+  ShieldCheck,
+  Users,
+  BarChart3,
+  Play,
+  Plus,
+  Lock,
+  Eye,
+  Zap,
+  GripVertical,
+  Settings2,
+  UserPlus,
+  Trash2,
+  Moon,
+  Sun,
+  Baby,
+  Flag,
+} from "lucide-react";
+import { supabase } from "./supabaseClient";
 
 const APP_VERSION = "v1.9";
 const APP_NAME = "RCC Scoring";
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-const starterPlayers = ["Jagrat", "Nabhya", "Aaditya", "Palaksh", "Ridhiman", "Nishkarsh", "Arjun", "Shaunak", "Tanmay", "Kaushal", "Manthan", "Anay", "Ayush"];
+const starterPlayers = [
+  "Jagrat",
+  "Nabhya",
+  "Aaditya",
+  "Palaksh",
+  "Ridhiman",
+  "Nishkarsh",
+  "Arjun",
+  "Shaunak",
+  "Tanmay",
+  "Kaushal",
+  "Manthan",
+  "Anay",
+  "Ayush",
+];
 
 const wicketTypes = [
   { key: "bowled", label: "Bowled", needsFielder: false, bowlerCredit: true },
   { key: "caught", label: "Caught", needsFielder: true, bowlerCredit: true },
-  { key: "caught_bowled", label: "Caught & bowled", needsFielder: false, bowlerCredit: true },
-  { key: "lbw", label: "LBW", needsFielder: false, bowlerCredit: true, requiresLbw: true },
+  {
+    key: "caught_bowled",
+    label: "Caught & bowled",
+    needsFielder: false,
+    bowlerCredit: true,
+  },
+  {
+    key: "lbw",
+    label: "LBW",
+    needsFielder: false,
+    bowlerCredit: true,
+    requiresLbw: true,
+  },
   { key: "run_out", label: "Run out", needsFielder: true, bowlerCredit: false },
   { key: "stumped", label: "Stumped", needsFielder: true, bowlerCredit: true },
-  { key: "hit_wicket", label: "Hit wicket", needsFielder: false, bowlerCredit: true },
-  { key: "retired_out", label: "Retired out", needsFielder: false, bowlerCredit: false },
-  { key: "obstructing", label: "Obstructing the field", needsFielder: false, bowlerCredit: false },
-  { key: "hit_twice", label: "Hit ball twice", needsFielder: false, bowlerCredit: false },
-  { key: "timed_out", label: "Timed out", needsFielder: false, bowlerCredit: false },
+  {
+    key: "hit_wicket",
+    label: "Hit wicket",
+    needsFielder: false,
+    bowlerCredit: true,
+  },
+  {
+    key: "retired_out",
+    label: "Retired out",
+    needsFielder: false,
+    bowlerCredit: false,
+  },
+  {
+    key: "obstructing",
+    label: "Obstructing the field",
+    needsFielder: false,
+    bowlerCredit: false,
+  },
+  {
+    key: "hit_twice",
+    label: "Hit ball twice",
+    needsFielder: false,
+    bowlerCredit: false,
+  },
+  {
+    key: "timed_out",
+    label: "Timed out",
+    needsFielder: false,
+    bowlerCredit: false,
+  },
 ];
 
-function makePlayer(name) { return { id: uid(), name: name.trim() }; }
-function cleanName(name) { return name.trim().split(" ").filter(Boolean).join(" "); }
-function splitNames(text) { return text.replaceAll(",", String.fromCharCode(10)).split(String.fromCharCode(10)).map(cleanName).filter(Boolean); }
-function ballsToOvers(balls) { return `${Math.floor(balls / 6)}.${balls % 6}`; }
-function inningsOversText(inn) { return `${inn?.completedOvers || 0}.${inn?.currentOverBalls || 0}`; }
-function rr(runs, balls) { return balls ? ((runs / balls) * 6).toFixed(2) : "0.00"; }
-function requiredRR(target, runs, ballsLeft) { return target && ballsLeft > 0 && Number.isFinite(ballsLeft) ? (((target - runs) / ballsLeft) * 6).toFixed(2) : "—"; }
-function otherTeam(teamId) { return teamId === "a" ? "b" : "a"; }
-function hasExtraWicket(match, teamId) { return Boolean(match?.teams?.[teamId] && match.teams[otherTeam(teamId)].players.length - match.teams[teamId].players.length === 1); }
-function getBaseWicketLimitForTeam(match, teamId) { const count = match?.teams?.[teamId]?.players.length || 0; return match?.rules?.lastManStanding ? count : Math.max(count - 1, 1); }
-function getWicketLimitForTeam(match, teamId) { return getBaseWicketLimitForTeam(match, teamId) + (hasExtraWicket(match, teamId) ? 1 : 0); }
-function isLastManStandingInInnings(match, inn) { const count = match?.teams?.[inn?.battingTeam]?.players.length || 0; return Boolean(match?.rules?.lastManStanding && count > 1 && inn?.wickets >= count - 1); }
-function teamTotal(match, teamId) { return match ? match.innings.reduce((sum, inn) => sum + (inn.battingTeam === teamId ? inn.runs : 0), 0) : 0; }
-function teamTotalBeforeInnings(match, teamId, inningsId) { return match ? match.innings.reduce((sum, inn) => sum + (inn.id !== inningsId && inn.battingTeam === teamId ? inn.runs : 0), 0) : 0; }
-function getBattingOrder(match) { const first = match?.battingFirst || "a"; const second = otherTeam(first); if (match?.format === "test") return match.followOnEnforced ? [first, second, second, first] : [first, second, first, second]; return [first, second]; }
-function getTarget(match) { if (!match) return null; const idx = match.currentInningsIndex; const inn = match.innings[idx]; if (!inn) return null; if (match.format === "limited" && idx === 1) return match.innings[0].runs + 1; const order = getBattingOrder(match); if (match.format === "test" && idx === order.length - 1) { const oppTotal = teamTotal(match, otherTeam(inn.battingTeam)); const ownBefore = teamTotalBeforeInnings(match, inn.battingTeam, inn.id); return Math.max(oppTotal + 1 - ownBefore, 1); } return null; }
-function getMatchResult(match) { if (!match) return ""; const a = teamTotal(match, "a"); const b = teamTotal(match, "b"); if (a === b) return "Match tied"; const winner = a > b ? match.teams.a.name : match.teams.b.name; if (match.format === "limited" && b > a && match.innings[1]) { const left = Math.max(getWicketLimitForTeam(match, "b") - match.innings[1].wickets, 0); return `${match.teams.b.name} won by ${left} wicket${left === 1 ? "" : "s"}`; } return `${winner} won by ${Math.abs(a - b)} run${Math.abs(a - b) === 1 ? "" : "s"}`; }
-function getWicketMeta(key) { return wicketTypes.find((w) => w.key === key) || wicketTypes[0]; }
-function dismissalText(type, bowler, fielder) { if (type === "bowled") return `b ${bowler}`; if (type === "caught") return `c ${fielder || "fielder"} b ${bowler}`; if (type === "caught_bowled") return `c & b ${bowler}`; if (type === "lbw") return `lbw b ${bowler}`; if (type === "run_out") return `run out${fielder ? ` (${fielder})` : ""}`; if (type === "stumped") return `st ${fielder || "keeper"} b ${bowler}`; if (type === "hit_wicket") return `hit wicket b ${bowler}`; return getWicketMeta(type).label.toLowerCase(); }
-function emptyBatStats(players) { return Object.fromEntries(players.map((p) => [p.name, { runs: 0, balls: 0, fours: 0, sixes: 0, out: false, dismissal: "", extra: false }])); }
-function emptyBowlStats(players) { return Object.fromEntries(players.map((p) => [p.name, { balls: 0, runs: 0, wickets: 0, wides: 0, noBalls: 0 }])); }
-function makeInnings({ battingTeam, bowlingTeam, oversLimit, teams }) { return { id: uid(), battingTeam, bowlingTeam, runs: 0, wickets: 0, balls: 0, completedOvers: 0, currentOverBalls: 0, currentOverTarget: 6, currentOverIsBaby: false, babyOverDone: false, babyOversUsed: 0, extras: { wd: 0, nb: 0, b: 0, lb: 0 }, oversLimit, declared: false, legalEvents: [], currentOverEvents: [], timeline: [], batStats: emptyBatStats(teams[battingTeam].players), bowlStats: emptyBowlStats(teams[bowlingTeam].players), dismissedOrder: [], extraWicketUsed: false, striker: teams[battingTeam].players[0]?.name || "", nonStriker: teams[battingTeam].players[1]?.name || "", nextBatterIndex: 2, bowler: teams[bowlingTeam].players[0]?.name || "", bowlerIndex: 0, lastCompletedOverBowler: "" }; }
-function scoreText(e) { if (e.type === "wd") return "Wd"; if (e.type === "nb") return e.runs ? `Nb+${e.runs}` : "Nb"; if (e.type === "bye") return `B+${e.runs}`; if (e.type === "legBye") return `Lb+${e.runs}`; if (e.type === "wicket") return "W"; return e.runs === 0 ? "•" : String(e.runs); }
-function eventChipStyle(e) { if (e.type === "wicket") return "bg-rose-100 text-rose-700 ring-rose-200"; if (["wd", "nb", "bye", "legBye"].includes(e.type)) return "bg-amber-100 text-amber-800 ring-amber-200"; if (e.runs === 6) return "bg-emerald-100 text-emerald-800 ring-emerald-200"; if (e.runs === 4) return "bg-sky-100 text-sky-800 ring-sky-200"; return "bg-slate-100 text-slate-700 ring-slate-200"; }
-function movePlayerBetweenLists(lists, playerId, targetList) { const next = structuredClone(lists); let moved = null; for (const key of ["pool", "a", "b"]) { const i = next[key].findIndex((p) => p.id === playerId); if (i !== -1) { moved = next[key].splice(i, 1)[0]; break; } } if (moved) next[targetList].push(moved); return next; }
-function pickNextBowler(bowlers, currentIndex, banned = []) { if (!bowlers.length) return { index: 0, name: "" }; for (let step = 1; step <= bowlers.length; step += 1) { const idx = ((currentIndex || 0) + step) % bowlers.length; if (!banned.includes(bowlers[idx].name)) return { index: idx, name: bowlers[idx].name }; } const idx = ((currentIndex || 0) + 1) % bowlers.length; return { index: idx, name: bowlers[idx].name }; }
+function makePlayer(name) {
+  return { id: uid(), name: name.trim() };
+}
+function cleanName(name) {
+  return name.trim().split(" ").filter(Boolean).join(" ");
+}
+function splitNames(text) {
+  return text
+    .replaceAll(",", String.fromCharCode(10))
+    .split(String.fromCharCode(10))
+    .map(cleanName)
+    .filter(Boolean);
+}
+function ballsToOvers(balls) {
+  return `${Math.floor(balls / 6)}.${balls % 6}`;
+}
+function inningsOversText(inn) {
+  return `${inn?.completedOvers || 0}.${inn?.currentOverBalls || 0}`;
+}
+function rr(runs, balls) {
+  return balls ? ((runs / balls) * 6).toFixed(2) : "0.00";
+}
+function requiredRR(target, runs, ballsLeft) {
+  return target && ballsLeft > 0 && Number.isFinite(ballsLeft)
+    ? (((target - runs) / ballsLeft) * 6).toFixed(2)
+    : "—";
+}
+function otherTeam(teamId) {
+  return teamId === "a" ? "b" : "a";
+}
+function hasExtraWicket(match, teamId) {
+  return Boolean(
+    match?.teams?.[teamId] &&
+    match.teams[otherTeam(teamId)].players.length -
+      match.teams[teamId].players.length ===
+      1,
+  );
+}
+function getBaseWicketLimitForTeam(match, teamId) {
+  const count = match?.teams?.[teamId]?.players.length || 0;
+  return match?.rules?.lastManStanding ? count : Math.max(count - 1, 1);
+}
+function getWicketLimitForTeam(match, teamId) {
+  return (
+    getBaseWicketLimitForTeam(match, teamId) +
+    (hasExtraWicket(match, teamId) ? 1 : 0)
+  );
+}
+function isLastManStandingInInnings(match, inn) {
+  const count = match?.teams?.[inn?.battingTeam]?.players.length || 0;
+  return Boolean(
+    match?.rules?.lastManStanding && count > 1 && inn?.wickets >= count - 1,
+  );
+}
+function teamTotal(match, teamId) {
+  return match
+    ? match.innings.reduce(
+        (sum, inn) => sum + (inn.battingTeam === teamId ? inn.runs : 0),
+        0,
+      )
+    : 0;
+}
+function teamTotalBeforeInnings(match, teamId, inningsId) {
+  return match
+    ? match.innings.reduce(
+        (sum, inn) =>
+          sum +
+          (inn.id !== inningsId && inn.battingTeam === teamId ? inn.runs : 0),
+        0,
+      )
+    : 0;
+}
+function getBattingOrder(match) {
+  const first = match?.battingFirst || "a";
+  const second = otherTeam(first);
+  if (match?.format === "test")
+    return match.followOnEnforced
+      ? [first, second, second, first]
+      : [first, second, first, second];
+  return [first, second];
+}
+function getTarget(match) {
+  if (!match) return null;
+  const idx = match.currentInningsIndex;
+  const inn = match.innings[idx];
+  if (!inn) return null;
+  if (match.format === "limited" && idx === 1) return match.innings[0].runs + 1;
+  const order = getBattingOrder(match);
+  if (match.format === "test" && idx === order.length - 1) {
+    const oppTotal = teamTotal(match, otherTeam(inn.battingTeam));
+    const ownBefore = teamTotalBeforeInnings(match, inn.battingTeam, inn.id);
+    return Math.max(oppTotal + 1 - ownBefore, 1);
+  }
+  return null;
+}
+function getMatchResult(match) {
+  if (!match) return "";
+  const a = teamTotal(match, "a");
+  const b = teamTotal(match, "b");
+  if (a === b) return "Match tied";
+  const winner = a > b ? match.teams.a.name : match.teams.b.name;
+  if (match.format === "limited" && b > a && match.innings[1]) {
+    const left = Math.max(
+      getWicketLimitForTeam(match, "b") - match.innings[1].wickets,
+      0,
+    );
+    return `${match.teams.b.name} won by ${left} wicket${left === 1 ? "" : "s"}`;
+  }
+  return `${winner} won by ${Math.abs(a - b)} run${Math.abs(a - b) === 1 ? "" : "s"}`;
+}
+function getWicketMeta(key) {
+  return wicketTypes.find((w) => w.key === key) || wicketTypes[0];
+}
+function dismissalText(type, bowler, fielder) {
+  if (type === "bowled") return `b ${bowler}`;
+  if (type === "caught") return `c ${fielder || "fielder"} b ${bowler}`;
+  if (type === "caught_bowled") return `c & b ${bowler}`;
+  if (type === "lbw") return `lbw b ${bowler}`;
+  if (type === "run_out") return `run out${fielder ? ` (${fielder})` : ""}`;
+  if (type === "stumped") return `st ${fielder || "keeper"} b ${bowler}`;
+  if (type === "hit_wicket") return `hit wicket b ${bowler}`;
+  return getWicketMeta(type).label.toLowerCase();
+}
+function emptyBatStats(players) {
+  return Object.fromEntries(
+    players.map((p) => [
+      p.name,
+      {
+        runs: 0,
+        balls: 0,
+        fours: 0,
+        sixes: 0,
+        out: false,
+        dismissal: "",
+        extra: false,
+      },
+    ]),
+  );
+}
+function emptyBowlStats(players) {
+  return Object.fromEntries(
+    players.map((p) => [
+      p.name,
+      { balls: 0, runs: 0, wickets: 0, wides: 0, noBalls: 0 },
+    ]),
+  );
+}
+function makeInnings({ battingTeam, bowlingTeam, oversLimit, teams }) {
+  return {
+    id: uid(),
+    battingTeam,
+    bowlingTeam,
+    runs: 0,
+    wickets: 0,
+    balls: 0,
+    completedOvers: 0,
+    currentOverBalls: 0,
+    currentOverTarget: 6,
+    currentOverIsBaby: false,
+    babyOverDone: false,
+    babyOversUsed: 0,
+    extras: { wd: 0, nb: 0, b: 0, lb: 0 },
+    oversLimit,
+    declared: false,
+    legalEvents: [],
+    currentOverEvents: [],
+    timeline: [],
+    batStats: emptyBatStats(teams[battingTeam].players),
+    bowlStats: emptyBowlStats(teams[bowlingTeam].players),
+    dismissedOrder: [],
+    extraWicketUsed: false,
+    striker: teams[battingTeam].players[0]?.name || "",
+    nonStriker: teams[battingTeam].players[1]?.name || "",
+    nextBatterIndex: 2,
+    bowler: teams[bowlingTeam].players[0]?.name || "",
+    bowlerIndex: 0,
+    lastCompletedOverBowler: "",
+  };
+}
+function scoreText(e) {
+  if (e.type === "wd") return "Wd";
+  if (e.type === "nb") return e.runs ? `Nb+${e.runs}` : "Nb";
+  if (e.type === "bye") return `B+${e.runs}`;
+  if (e.type === "legBye") return `Lb+${e.runs}`;
+  if (e.type === "wicket") return "W";
+  return e.runs === 0 ? "•" : String(e.runs);
+}
+function eventChipStyle(e) {
+  if (e.type === "wicket") return "bg-rose-100 text-rose-700 ring-rose-200";
+  if (["wd", "nb", "bye", "legBye"].includes(e.type))
+    return "bg-amber-100 text-amber-800 ring-amber-200";
+  if (e.runs === 6) return "bg-emerald-100 text-emerald-800 ring-emerald-200";
+  if (e.runs === 4) return "bg-sky-100 text-sky-800 ring-sky-200";
+  return "bg-slate-100 text-slate-700 ring-slate-200";
+}
+function movePlayerBetweenLists(lists, playerId, targetList) {
+  const next = structuredClone(lists);
+  let moved = null;
+  for (const key of ["pool", "a", "b"]) {
+    const i = next[key].findIndex((p) => p.id === playerId);
+    if (i !== -1) {
+      moved = next[key].splice(i, 1)[0];
+      break;
+    }
+  }
+  if (moved) next[targetList].push(moved);
+  return next;
+}
+function pickNextBowler(bowlers, currentIndex, banned = []) {
+  if (!bowlers.length) return { index: 0, name: "" };
+  for (let step = 1; step <= bowlers.length; step += 1) {
+    const idx = ((currentIndex || 0) + step) % bowlers.length;
+    if (!banned.includes(bowlers[idx].name))
+      return { index: idx, name: bowlers[idx].name };
+  }
+  const idx = ((currentIndex || 0) + 1) % bowlers.length;
+  return { index: idx, name: bowlers[idx].name };
+}
 
-function PlayerCard({ player, from, onMove, roleLabel = "" }) { return (<div draggableonDragStart={(e) => e.dataTransfer.setData("playerId", player.id)}className="rounded-2xl bg-slate-950/70 px-3 py-3 text-white ring-1 ring-white/10 shadow-sm"><div className="flex items-center gap-2 min-w-0"><GripVertical size={16} className="text-slate-400" /><span className="font-bold truncate">{player.name}</span>{roleLabel && (<span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${roleLabel === "C" ? "bg-amber-300" : "bg-sky-300"} text-slate-950`}>{roleLabel}</span>)}</div><div className="mt-3 grid grid-cols-3 gap-2"><button type="button" disabled={from === "a"} onClick={() => onMove(player.id, "a")} className="rounded-xl bg-emerald-500 px-2 py-2 text-xs font-black text-slate-950 disabled:opacity-30">Team A</button><button type="button" disabled={from === "b"} onClick={() => onMove(player.id, "b")} className="rounded-xl bg-amber-400 px-2 py-2 text-xs font-black text-slate-950 disabled:opacity-30">Team B</button><button type="button" disabled={from === "pool"} onClick={() => onMove(player.id, "pool")} className="rounded-xl bg-white/15 px-2 py-2 text-xs font-black disabled:opacity-30">Pool</button></div></div>);}
-function RuleCheck({ checked, onChange, title, desc }) { return <label className="flex items-start gap-3 rounded-2xl bg-white/10 p-4 ring-1 ring-white/10 cursor-pointer hover:bg-white/15"><input type="checkbox" className="mt-1 accent-emerald-400" checked={checked} onChange={(e) => onChange(e.target.checked)} /><span><span className="font-black block">{title}</span><span className="text-sm opacity-75">{desc}</span></span></label>; }
-function TeamDrop({ name, setName, subtitle, players, teamKey, onMove }) { return <section onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData("playerId"); if (id) onMove(id, teamKey); }} className="rounded-3xl bg-white/10 ring-1 ring-white/15 p-4 min-h-72"><input className="w-full rounded-2xl bg-slate-950/70 border border-white/10 p-2 text-xl font-black outline-none" value={name} onChange={(e) => setName(e.target.value)} /><p className="text-sm opacity-70 mt-2">{subtitle}</p><p className="text-xs opacity-70 mt-1">1st selected = Captain · 2nd selected = Vice Captain</p><div className="mt-4 space-y-2">{players.length === 0 ? <div className="rounded-2xl border border-dashed border-white/20 p-5 text-center text-slate-400 text-sm">Drag players here</div> : players.map((p, i) => <PlayerCard key={p.id} player={p} from={teamKey} onMove={onMove} roleLabel={i === 0 ? "C" : i === 1 ? "VC" : ""} />)}</div></section>; }
-function ScoringExtras({ title, buttons, prefix, disabled, onClick }) { return <div className="mt-4 rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-200"><h3 className="font-black mb-3">{title}</h3><div className="grid grid-cols-3 md:grid-cols-6 gap-2">{buttons.map((r) => <button key={r} disabled={disabled} onClick={() => onClick(r)} className="rounded-2xl bg-amber-400 text-slate-950 px-3 py-3 font-black hover:bg-amber-300 disabled:opacity-35">{prefix === "Nb" ? (r ? `Nb+${r}` : "Nb") : `${prefix}+${r}`}</button>)}</div></div>; }
-function StatsTable({ title, type, data }) { const rows = Object.entries(data || {}); return <div className="rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-200 overflow-auto"><h3 className="font-black text-lg mb-3">{title}</h3><table className="w-full text-sm"><thead>{type === "bat" ? <tr className="text-left text-slate-500 border-b border-slate-200"><th className="py-2">Batter</th><th>How out</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr> : <tr className="text-left text-slate-500 border-b border-slate-200"><th className="py-2">Bowler</th><th>O</th><th>R</th><th>W</th><th>Wd</th><th>Nb</th></tr>}</thead><tbody>{rows.map(([name, s]) => type === "bat" ? <tr key={name} className="border-b border-slate-200/70 last:border-none"><td className="py-2 font-bold">{name}{s.extra ? " (extra)" : ""}{s.out ? "" : "*"}</td><td className="pr-3 text-slate-600">{s.out ? s.dismissal || "out" : s.extra ? "extra batter" : "not out"}</td><td>{s.runs}</td><td>{s.balls}</td><td>{s.fours}</td><td>{s.sixes}</td><td>{s.balls ? ((s.runs / s.balls) * 100).toFixed(1) : "—"}</td></tr> : <tr key={name} className="border-b border-slate-200/70 last:border-none"><td className="py-2 font-bold">{name}</td><td>{ballsToOvers(s.balls)}</td><td>{s.runs}</td><td>{s.wickets}</td><td>{s.wides}</td><td>{s.noBalls}</td></tr>)}</tbody></table></div>; }
+function PlayerCard({ player, from, onMove, roleLabel = "" }) {
+  return (
+    <div
+      draggable
+      onDragStart={(e) => e.dataTransfer.setData("playerId", player.id)}
+      className="rounded-2xl bg-slate-950/70 px-3 py-3 text-white ring-1 ring-white/10 shadow-sm"
+    >
+      <div className="flex items-center gap-2 min-w-0">
+        <GripVertical size={16} className="text-slate-400" />
+        <span className="font-bold truncate">{player.name}</span>
+        {roleLabel && (
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] font-black ${roleLabel === "C" ? "bg-amber-300" : "bg-sky-300"} text-slate-950`}
+          >
+            {roleLabel}
+          </span>
+        )}
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <button
+          type="button"
+          disabled={from === "a"}
+          onClick={() => onMove(player.id, "a")}
+          className="rounded-xl bg-emerald-500 px-2 py-2 text-xs font-black text-slate-950 disabled:opacity-30"
+        >
+          Team A
+        </button>
+        <button
+          type="button"
+          disabled={from === "b"}
+          onClick={() => onMove(player.id, "b")}
+          className="rounded-xl bg-amber-400 px-2 py-2 text-xs font-black text-slate-950 disabled:opacity-30"
+        >
+          Team B
+        </button>
+        <button
+          type="button"
+          disabled={from === "pool"}
+          onClick={() => onMove(player.id, "pool")}
+          className="rounded-xl bg-white/15 px-2 py-2 text-xs font-black disabled:opacity-30"
+        >
+          Pool
+        </button>
+      </div>
+    </div>
+  );
+}
+function RuleCheck({ checked, onChange, title, desc }) {
+  return (
+    <label className="flex items-start gap-3 rounded-2xl bg-white/10 p-4 ring-1 ring-white/10 cursor-pointer hover:bg-white/15">
+      <input
+        type="checkbox"
+        className="mt-1 accent-emerald-400"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span>
+        <span className="font-black block">{title}</span>
+        <span className="text-sm opacity-75">{desc}</span>
+      </span>
+    </label>
+  );
+}
+function TeamDrop({ name, setName, subtitle, players, teamKey, onMove }) {
+  return (
+    <section
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        const id = e.dataTransfer.getData("playerId");
+        if (id) onMove(id, teamKey);
+      }}
+      className="rounded-3xl bg-white/10 ring-1 ring-white/15 p-4 min-h-72"
+    >
+      <input
+        className="w-full rounded-2xl bg-slate-950/70 border border-white/10 p-2 text-xl font-black outline-none"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <p className="text-sm opacity-70 mt-2">{subtitle}</p>
+      <p className="text-xs opacity-70 mt-1">
+        1st selected = Captain · 2nd selected = Vice Captain
+      </p>
+      <div className="mt-4 space-y-2">
+        {players.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-white/20 p-5 text-center text-slate-400 text-sm">
+            Drag players here
+          </div>
+        ) : (
+          players.map((p, i) => (
+            <PlayerCard
+              key={p.id}
+              player={p}
+              from={teamKey}
+              onMove={onMove}
+              roleLabel={i === 0 ? "C" : i === 1 ? "VC" : ""}
+            />
+          ))
+        )}
+      </div>
+    </section>
+  );
+}
+function ScoringExtras({ title, buttons, prefix, disabled, onClick }) {
+  return (
+    <div className="mt-4 rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-200">
+      <h3 className="font-black mb-3">{title}</h3>
+      <div className="grid grid-cols-3 md:grid-cols-6 gap-2">
+        {buttons.map((r) => (
+          <button
+            key={r}
+            disabled={disabled}
+            onClick={() => onClick(r)}
+            className="rounded-2xl bg-amber-400 text-slate-950 px-3 py-3 font-black hover:bg-amber-300 disabled:opacity-35"
+          >
+            {prefix === "Nb" ? (r ? `Nb+${r}` : "Nb") : `${prefix}+${r}`}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+function StatsTable({ title, type, data }) {
+  const rows = Object.entries(data || {});
+  return (
+    <div className="rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-200 overflow-auto">
+      <h3 className="font-black text-lg mb-3">{title}</h3>
+      <table className="w-full text-sm">
+        <thead>
+          {type === "bat" ? (
+            <tr className="text-left text-slate-500 border-b border-slate-200">
+              <th className="py-2">Batter</th>
+              <th>How out</th>
+              <th>R</th>
+              <th>B</th>
+              <th>4s</th>
+              <th>6s</th>
+              <th>SR</th>
+            </tr>
+          ) : (
+            <tr className="text-left text-slate-500 border-b border-slate-200">
+              <th className="py-2">Bowler</th>
+              <th>O</th>
+              <th>R</th>
+              <th>W</th>
+              <th>Wd</th>
+              <th>Nb</th>
+            </tr>
+          )}
+        </thead>
+        <tbody>
+          {rows.map(([name, s]) =>
+            type === "bat" ? (
+              <tr
+                key={name}
+                className="border-b border-slate-200/70 last:border-none"
+              >
+                <td className="py-2 font-bold">
+                  {name}
+                  {s.extra ? " (extra)" : ""}
+                  {s.out ? "" : "*"}
+                </td>
+                <td className="pr-3 text-slate-600">
+                  {s.out
+                    ? s.dismissal || "out"
+                    : s.extra
+                      ? "extra batter"
+                      : "not out"}
+                </td>
+                <td>{s.runs}</td>
+                <td>{s.balls}</td>
+                <td>{s.fours}</td>
+                <td>{s.sixes}</td>
+                <td>{s.balls ? ((s.runs / s.balls) * 100).toFixed(1) : "—"}</td>
+              </tr>
+            ) : (
+              <tr
+                key={name}
+                className="border-b border-slate-200/70 last:border-none"
+              >
+                <td className="py-2 font-bold">{name}</td>
+                <td>{ballsToOvers(s.balls)}</td>
+                <td>{s.runs}</td>
+                <td>{s.wickets}</td>
+                <td>{s.wides}</td>
+                <td>{s.noBalls}</td>
+              </tr>
+            ),
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 export default function ModernCricketScoringApp() {
-  const queryMode = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("view") : null;
+  const queryMode =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("view")
+      : null;
+  const [session, setSession] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      setAuthLoading(false);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session);
+      setAuthLoading(false);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  async function signInWithGoogle() {
+    await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: window.location.origin,
+      },
+    });
+  }
+
+  async function signOut() {
+    await supabase.auth.signOut();
+  }
   const [publicMode, setPublicMode] = useState(queryMode === "public");
   const [screen, setScreen] = useState("setup");
   const [copied, setCopied] = useState(false);
@@ -67,63 +553,1511 @@ export default function ModernCricketScoringApp() {
   const [wicketPanelOpen, setWicketPanelOpen] = useState(false);
   const [wicketType, setWicketType] = useState("bowled");
   const [wicketFielder, setWicketFielder] = useState("");
-  const [selectedScorecardInningsIndex, setSelectedScorecardInningsIndex] = useState(0);
+  const [selectedScorecardInningsIndex, setSelectedScorecardInningsIndex] =
+    useState(0);
   const [manOfMatch, setManOfMatch] = useState("");
-  const [playerLists, setPlayerLists] = useState({ pool: starterPlayers.map(makePlayer), a: [], b: [] });
-  const [config, setConfig] = useState({ matchName: "", format: "limited", overs: 6, powerplayOvers: 2, battingFirst: "a", teamAName: "Team A", teamBName: "Team B", rules: { lastManStanding: true, lbw: false, byesAllowed: false, babyOversAllowed: true, babyOversPerInnings: 1 } });
+  const [playerLists, setPlayerLists] = useState({
+    pool: starterPlayers.map(makePlayer),
+    a: [],
+    b: [],
+  });
+  const [config, setConfig] = useState({
+    matchName: "",
+    format: "limited",
+    overs: 6,
+    powerplayOvers: 2,
+    battingFirst: "a",
+    teamAName: "Team A",
+    teamBName: "Team B",
+    rules: {
+      lastManStanding: true,
+      lbw: false,
+      byesAllowed: false,
+      babyOversAllowed: true,
+      babyOversPerInnings: 1,
+    },
+  });
   const [match, setMatch] = useState(null);
   const [history, setHistory] = useState([]);
 
   const currentInnings = match?.innings[match.currentInningsIndex];
-  const battingTeam = currentInnings ? match.teams[currentInnings.battingTeam] : null;
-  const bowlingTeam = currentInnings ? match.teams[currentInnings.bowlingTeam] : null;
+  const battingTeam = currentInnings
+    ? match.teams[currentInnings.battingTeam]
+    : null;
+  const bowlingTeam = currentInnings
+    ? match.teams[currentInnings.bowlingTeam]
+    : null;
   const target = getTarget(match);
   const matchOver = match?.status === "completed";
-  const babyDecisionPending = Boolean(currentInnings?.currentOverIsBaby && currentInnings.currentOverBalls === 3);
-  const ballsLeft = useMemo(() => { if (!currentInnings?.oversLimit) return Infinity; const full = Math.max(currentInnings.oversLimit - currentInnings.completedOvers - 1, 0); return Math.max((currentInnings.currentOverTarget - currentInnings.currentOverBalls) + full * 6, 0); }, [currentInnings]);
-  const inningsOver = useMemo(() => { if (!currentInnings || matchOver || babyDecisionPending) return false; const allOut = currentInnings.wickets >= getWicketLimitForTeam(match, currentInnings.battingTeam); const oversDone = Boolean(currentInnings.oversLimit) && currentInnings.completedOvers >= currentInnings.oversLimit; const chased = target && currentInnings.runs >= target; return allOut || oversDone || chased || Boolean(currentInnings.declared); }, [currentInnings, target, matchOver, babyDecisionPending]);
+  const babyDecisionPending = Boolean(
+    currentInnings?.currentOverIsBaby && currentInnings.currentOverBalls === 3,
+  );
+  const ballsLeft = useMemo(() => {
+    if (!currentInnings?.oversLimit) return Infinity;
+    const full = Math.max(
+      currentInnings.oversLimit - currentInnings.completedOvers - 1,
+      0,
+    );
+    return Math.max(
+      currentInnings.currentOverTarget -
+        currentInnings.currentOverBalls +
+        full * 6,
+      0,
+    );
+  }, [currentInnings]);
+  const inningsOver = useMemo(() => {
+    if (!currentInnings || matchOver || babyDecisionPending) return false;
+    const allOut =
+      currentInnings.wickets >=
+      getWicketLimitForTeam(match, currentInnings.battingTeam);
+    const oversDone =
+      Boolean(currentInnings.oversLimit) &&
+      currentInnings.completedOvers >= currentInnings.oversLimit;
+    const chased = target && currentInnings.runs >= target;
+    return allOut || oversDone || chased || Boolean(currentInnings.declared);
+  }, [currentInnings, target, matchOver, babyDecisionPending]);
   const maxInnings = match ? match.inningsPerTeam * 2 : 2;
-  const hasNextInnings = match ? match.currentInningsIndex + 1 < maxInnings : false;
+  const hasNextInnings = match
+    ? match.currentInningsIndex + 1 < maxInnings
+    : false;
   const resultText = match?.result || getMatchResult(match);
-  const allMatchPlayers = match ? [...match.teams.a.players, ...match.teams.b.players] : [];
-  const safeScorecardIndex = match ? Math.min(selectedScorecardInningsIndex, match.innings.length - 1) : 0;
+  const allMatchPlayers = match
+    ? [...match.teams.a.players, ...match.teams.b.players]
+    : [];
+  const safeScorecardIndex = match
+    ? Math.min(selectedScorecardInningsIndex, match.innings.length - 1)
+    : 0;
   const scorecardInn = match ? match.innings[safeScorecardIndex] : null;
   const canStart = playerLists.a.length >= 1 && playerLists.b.length >= 1;
-  const isLastManNow = match && currentInnings ? isLastManStandingInInnings(match, currentInnings) : false;
-  const canChangeBowler = currentInnings ? currentInnings.currentOverBalls === 0 || babyDecisionPending : false;
-  const followOnAvailable = Boolean(match && currentInnings && match.format === "test" && match.currentInningsIndex === 1 && !match.followOnEnforced && teamTotal(match, currentInnings.bowlingTeam) > teamTotal(match, currentInnings.battingTeam));
-  const canCallBabyOver = Boolean(match?.rules?.babyOversAllowed && currentInnings?.currentOverBalls === 0 && currentInnings?.babyOversUsed < match.rules.babyOversPerInnings && !inningsOver && !matchOver);
+  const isLastManNow =
+    match && currentInnings
+      ? isLastManStandingInInnings(match, currentInnings)
+      : false;
+  const canChangeBowler = currentInnings
+    ? currentInnings.currentOverBalls === 0 || babyDecisionPending
+    : false;
+  const followOnAvailable = Boolean(
+    match &&
+    currentInnings &&
+    match.format === "test" &&
+    match.currentInningsIndex === 1 &&
+    !match.followOnEnforced &&
+    teamTotal(match, currentInnings.bowlingTeam) >
+      teamTotal(match, currentInnings.battingTeam),
+  );
+  const canCallBabyOver = Boolean(
+    match?.rules?.babyOversAllowed &&
+    currentInnings?.currentOverBalls === 0 &&
+    currentInnings?.babyOversUsed < match.rules.babyOversPerInnings &&
+    !inningsOver &&
+    !matchOver,
+  );
 
-  function movePlayer(playerId, targetList) { setPlayerLists((lists) => movePlayerBetweenLists(lists, playerId, targetList)); }
-  function addBulkPlayers() { const names = splitNames(newPlayer); if (!names.length) return; setPlayerLists((lists) => ({ ...lists, pool: [...names.map(makePlayer), ...lists.pool] })); setNewPlayer(""); }
-  function resetToSetup() { setMatch(null); setHistory([]); setCopied(false); setPublicMode(false); setTab("score"); setWicketPanelOpen(false); setSelectedScorecardInningsIndex(0); setManOfMatch(""); setScreen("setup"); }
-  function startMatch() { if (!canStart) return; setScreen("toss"); }
-  function confirmTossAndStartMatch() { const teams = { a: { id: "a", name: config.teamAName.trim() || "Team A", players: playerLists.a }, b: { id: "b", name: config.teamBName.trim() || "Team B", players: playerLists.b } }; const oversLimit = config.format === "test" ? null : Number(config.overs || 1); const first = makeInnings({ battingTeam: config.battingFirst, bowlingTeam: otherTeam(config.battingFirst), oversLimit, teams }); setMatch({ id: uid(), name: config.matchName.trim() || "RCC Match", createdAt: new Date().toISOString(), version: APP_VERSION, format: config.format, battingFirst: config.battingFirst, followOnEnforced: false, inningsPerTeam: config.format === "test" ? 2 : 1, rules: config.rules, teams, innings: [first], currentInningsIndex: 0, status: "live", result: "" }); setHistory([]); setCopied(false); setPublicMode(false); setScreen("match"); setTab("score"); setSelectedScorecardInningsIndex(0); setManOfMatch(""); }
-  function snapshot() { setHistory((h) => [...h.slice(-49), JSON.stringify(match)]); }
-  function undo() { const last = history[history.length - 1]; if (!last) return; setMatch(JSON.parse(last)); setHistory((h) => h.slice(0, -1)); }
-  function updateCurrentInnings(fn) { setMatch((prev) => { const next = structuredClone(prev); fn(next.innings[next.currentInningsIndex], next); return next; }); }
-  function isBowlerOptionDisabled(name) { if (!currentInnings) return false; if (currentInnings.currentOverBalls === 0 && currentInnings.lastCompletedOverBowler === name) return true; if (babyDecisionPending && currentInnings.bowler === name) return true; return false; }
-  function setRole(role, value) { updateCurrentInnings((inn, next) => { if (role === "bowler") { if (!(inn.currentOverBalls === 0 || inn.currentOverIsBaby && inn.currentOverBalls === 3) || isBowlerOptionDisabled(value)) return; const idx = next.teams[inn.bowlingTeam].players.findIndex((p) => p.name === value); inn.bowlerIndex = idx >= 0 ? idx : inn.bowlerIndex; inn.bowler = value; return; } inn[role] = value; }); }
-  function swapStrike(inn, nextMatch) { if (isLastManStandingInInnings(nextMatch || match, inn)) return; const old = inn.striker; inn.striker = inn.nonStriker; inn.nonStriker = old; }
-  function completeOver(inn, next) { const finished = inn.bowler; swapStrike(inn, next); inn.completedOvers += 1; inn.currentOverBalls = 0; inn.currentOverTarget = 6; inn.currentOverIsBaby = false; inn.babyOverDone = false; inn.currentOverEvents = []; inn.lastCompletedOverBowler = finished; const choice = pickNextBowler(next.teams[inn.bowlingTeam].players, inn.bowlerIndex, [finished]); inn.bowlerIndex = choice.index; inn.bowler = choice.name; }
-  function callBabyOver() { if (!canCallBabyOver) return; snapshot(); updateCurrentInnings((inn) => { inn.currentOverIsBaby = true; inn.currentOverTarget = 3; inn.babyOversUsed += 1; }); }
-  function endBabyOver() { if (!babyDecisionPending || publicMode) return; snapshot(); updateCurrentInnings((inn, next) => { const firstBowler = inn.bowler; inn.currentOverIsBaby = false; inn.currentOverTarget = 6; inn.babyOverDone = true; const choice = pickNextBowler(next.teams[inn.bowlingTeam].players, inn.bowlerIndex, [firstBowler]); inn.bowlerIndex = choice.index; inn.bowler = choice.name; }); }
-  function makeBabyOverFull() { if (!babyDecisionPending || publicMode) return; snapshot(); updateCurrentInnings((inn) => { inn.currentOverIsBaby = false; inn.currentOverTarget = 6; inn.babyOverDone = false; }); }
-  function bringNextBatter(inn, next, outName) { const nextBatter = next.teams[inn.battingTeam].players[inn.nextBatterIndex]; if (nextBatter) { inn.striker = nextBatter.name; inn.nextBatterIndex += 1; return; } if (next.rules.lastManStanding && inn.nonStriker && !inn.batStats[inn.nonStriker]?.out) { inn.striker = inn.nonStriker; inn.nonStriker = ""; return; } if (hasExtraWicket(next, inn.battingTeam) && !inn.extraWicketUsed) { const extra = inn.dismissedOrder[0] || outName; inn.extraWicketUsed = true; inn.striker = extra; if (inn.batStats[extra]) { inn.batStats[extra].extra = true; inn.batStats[extra].out = false; } } }
-  function applyScore(type, runs = 0, wicketInfo = null) { if (!match || publicMode || inningsOver || matchOver || babyDecisionPending) return; snapshot(); updateCurrentInnings((inn, next) => { const striker = inn.striker; const bowler = inn.bowler; const isLegal = !["wd", "nb"].includes(type); const isWicket = type === "wicket"; const meta = isWicket ? getWicketMeta(wicketInfo?.type) : null; const battingRuns = type === "run" || type === "nb" ? runs : 0; const extraRuns = type === "wd" || type === "nb" ? 1 : (["bye", "legBye"].includes(type) ? runs : 0); const totalRuns = battingRuns + extraRuns; inn.runs += totalRuns; if (type === "wd") inn.extras.wd += 1; if (type === "nb") inn.extras.nb += 1; if (type === "bye") inn.extras.b += runs; if (type === "legBye") inn.extras.lb += runs; if (isLegal) { inn.balls += 1; inn.currentOverBalls += 1; } if (bowler && inn.bowlStats[bowler]) { if (!["bye", "legBye"].includes(type)) inn.bowlStats[bowler].runs += totalRuns; if (isLegal) inn.bowlStats[bowler].balls += 1; if (type === "wd") inn.bowlStats[bowler].wides += 1; if (type === "nb") inn.bowlStats[bowler].noBalls += 1; if (isWicket && meta?.bowlerCredit) inn.bowlStats[bowler].wickets += 1; } if (striker && inn.batStats[striker]) { if (type === "run") { inn.batStats[striker].runs += battingRuns; inn.batStats[striker].balls += 1; if (runs === 4) inn.batStats[striker].fours += 1; if (runs === 6) inn.batStats[striker].sixes += 1; } if (type === "nb" && battingRuns > 0) { inn.batStats[striker].runs += battingRuns; if (runs === 4) inn.batStats[striker].fours += 1; if (runs === 6) inn.batStats[striker].sixes += 1; } if (["bye", "legBye"].includes(type)) inn.batStats[striker].balls += 1; if (isWicket) { inn.batStats[striker].balls += 1; inn.batStats[striker].out = true; inn.batStats[striker].dismissal = dismissalText(meta.key, bowler, wicketInfo?.fielder || ""); if (!inn.dismissedOrder.includes(striker)) inn.dismissedOrder.push(striker); } } if (isWicket) { inn.wickets += 1; bringNextBatter(inn, next, striker); } const event = { id: uid(), type, runs: battingRuns || runs, totalRuns, ball: `${inn.completedOvers}.${isLegal ? inn.currentOverBalls : `${inn.currentOverBalls}*`}`, striker, bowler, wicketType: wicketInfo?.type || "", fielder: wicketInfo?.fielder || "", at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }; inn.timeline.unshift(event); inn.legalEvents.unshift(event); inn.currentOverEvents.push(event); if (isLastManStandingInInnings(next, inn)) inn.nonStriker = ""; const babyPause = inn.currentOverIsBaby && inn.currentOverBalls === 3; const overDone = isLegal && inn.currentOverBalls >= inn.currentOverTarget; if (overDone && !babyPause) completeOver(inn, next); else if (!isWicket && ["run", "bye", "legBye", "nb"].includes(type) && runs % 2 === 1) swapStrike(inn, next); }); }
-  function submitWicket() { const meta = getWicketMeta(wicketType); if (meta.requiresLbw && !match?.rules?.lbw) return; if (wicketType === "caught" && wicketFielder === currentInnings?.bowler) return; applyScore("wicket", 0, { type: wicketType, fielder: wicketFielder }); setWicketPanelOpen(false); setWicketFielder(""); }
-  function startNextInnings(options = {}) { if (!match || publicMode || matchOver || !hasNextInnings) return; snapshot(); setMatch((prev) => { const next = structuredClone(prev); if (options.followOn) next.followOnEnforced = true; const nextIndex = next.currentInningsIndex + 1; const order = getBattingOrder(next); const battingTeam = order[nextIndex] || otherTeam(next.innings[next.currentInningsIndex].battingTeam); const bowlingTeam = otherTeam(battingTeam); const oversLimit = next.format === "test" ? null : Number(config.overs || 1); next.innings.push(makeInnings({ battingTeam, bowlingTeam, oversLimit, teams: next.teams })); next.currentInningsIndex = nextIndex; return next; }); setSelectedScorecardInningsIndex(match.currentInningsIndex + 1); }
-  function declareInnings() { if (!match || publicMode || matchOver || match.format !== "test" || inningsOver) return; snapshot(); updateCurrentInnings((inn) => { inn.declared = true; }); }
-  function endMatch() { if (!match || publicMode) return; snapshot(); setMatch((prev) => { const next = structuredClone(prev); next.status = "completed"; next.result = getMatchResult(next); return next; }); setTab("summary"); }
-  async function shareLink() { const url = `${window.location.origin}${window.location.pathname}?view=public&match=${match?.id || "demo"}`; try { await navigator.clipboard.writeText(url); } catch {} setCopied(true); setTimeout(() => setCopied(false), 1600); }
+  function movePlayer(playerId, targetList) {
+    setPlayerLists((lists) =>
+      movePlayerBetweenLists(lists, playerId, targetList),
+    );
+  }
+  function addBulkPlayers() {
+    const names = splitNames(newPlayer);
+    if (!names.length) return;
+    setPlayerLists((lists) => ({
+      ...lists,
+      pool: [...names.map(makePlayer), ...lists.pool],
+    }));
+    setNewPlayer("");
+  }
+  function resetToSetup() {
+    setMatch(null);
+    setHistory([]);
+    setCopied(false);
+    setPublicMode(false);
+    setTab("score");
+    setWicketPanelOpen(false);
+    setSelectedScorecardInningsIndex(0);
+    setManOfMatch("");
+    setScreen("setup");
+  }
+  function startMatch() {
+    if (!canStart) return;
+    setScreen("toss");
+  }
+  function confirmTossAndStartMatch() {
+    const teams = {
+      a: {
+        id: "a",
+        name: config.teamAName.trim() || "Team A",
+        players: playerLists.a,
+      },
+      b: {
+        id: "b",
+        name: config.teamBName.trim() || "Team B",
+        players: playerLists.b,
+      },
+    };
+    const oversLimit =
+      config.format === "test" ? null : Number(config.overs || 1);
+    const first = makeInnings({
+      battingTeam: config.battingFirst,
+      bowlingTeam: otherTeam(config.battingFirst),
+      oversLimit,
+      teams,
+    });
+    setMatch({
+      id: uid(),
+      name: config.matchName.trim() || "RCC Match",
+      createdAt: new Date().toISOString(),
+      version: APP_VERSION,
+      format: config.format,
+      battingFirst: config.battingFirst,
+      followOnEnforced: false,
+      inningsPerTeam: config.format === "test" ? 2 : 1,
+      rules: config.rules,
+      teams,
+      innings: [first],
+      currentInningsIndex: 0,
+      status: "live",
+      result: "",
+    });
+    setHistory([]);
+    setCopied(false);
+    setPublicMode(false);
+    setScreen("match");
+    setTab("score");
+    setSelectedScorecardInningsIndex(0);
+    setManOfMatch("");
+  }
+  function snapshot() {
+    setHistory((h) => [...h.slice(-49), JSON.stringify(match)]);
+  }
+  function undo() {
+    const last = history[history.length - 1];
+    if (!last) return;
+    setMatch(JSON.parse(last));
+    setHistory((h) => h.slice(0, -1));
+  }
+  function updateCurrentInnings(fn) {
+    setMatch((prev) => {
+      const next = structuredClone(prev);
+      fn(next.innings[next.currentInningsIndex], next);
+      return next;
+    });
+  }
+  function isBowlerOptionDisabled(name) {
+    if (!currentInnings) return false;
+    if (
+      currentInnings.currentOverBalls === 0 &&
+      currentInnings.lastCompletedOverBowler === name
+    )
+      return true;
+    if (babyDecisionPending && currentInnings.bowler === name) return true;
+    return false;
+  }
+  function setRole(role, value) {
+    updateCurrentInnings((inn, next) => {
+      if (role === "bowler") {
+        if (
+          !(
+            inn.currentOverBalls === 0 ||
+            (inn.currentOverIsBaby && inn.currentOverBalls === 3)
+          ) ||
+          isBowlerOptionDisabled(value)
+        )
+          return;
+        const idx = next.teams[inn.bowlingTeam].players.findIndex(
+          (p) => p.name === value,
+        );
+        inn.bowlerIndex = idx >= 0 ? idx : inn.bowlerIndex;
+        inn.bowler = value;
+        return;
+      }
+      inn[role] = value;
+    });
+  }
+  function swapStrike(inn, nextMatch) {
+    if (isLastManStandingInInnings(nextMatch || match, inn)) return;
+    const old = inn.striker;
+    inn.striker = inn.nonStriker;
+    inn.nonStriker = old;
+  }
+  function completeOver(inn, next) {
+    const finished = inn.bowler;
+    swapStrike(inn, next);
+    inn.completedOvers += 1;
+    inn.currentOverBalls = 0;
+    inn.currentOverTarget = 6;
+    inn.currentOverIsBaby = false;
+    inn.babyOverDone = false;
+    inn.currentOverEvents = [];
+    inn.lastCompletedOverBowler = finished;
+    const choice = pickNextBowler(
+      next.teams[inn.bowlingTeam].players,
+      inn.bowlerIndex,
+      [finished],
+    );
+    inn.bowlerIndex = choice.index;
+    inn.bowler = choice.name;
+  }
+  function callBabyOver() {
+    if (!canCallBabyOver) return;
+    snapshot();
+    updateCurrentInnings((inn) => {
+      inn.currentOverIsBaby = true;
+      inn.currentOverTarget = 3;
+      inn.babyOversUsed += 1;
+    });
+  }
+  function endBabyOver() {
+    if (!babyDecisionPending || publicMode) return;
+    snapshot();
+    updateCurrentInnings((inn, next) => {
+      const firstBowler = inn.bowler;
+      inn.currentOverIsBaby = false;
+      inn.currentOverTarget = 6;
+      inn.babyOverDone = true;
+      const choice = pickNextBowler(
+        next.teams[inn.bowlingTeam].players,
+        inn.bowlerIndex,
+        [firstBowler],
+      );
+      inn.bowlerIndex = choice.index;
+      inn.bowler = choice.name;
+    });
+  }
+  function makeBabyOverFull() {
+    if (!babyDecisionPending || publicMode) return;
+    snapshot();
+    updateCurrentInnings((inn) => {
+      inn.currentOverIsBaby = false;
+      inn.currentOverTarget = 6;
+      inn.babyOverDone = false;
+    });
+  }
+  function bringNextBatter(inn, next, outName) {
+    const nextBatter = next.teams[inn.battingTeam].players[inn.nextBatterIndex];
+    if (nextBatter) {
+      inn.striker = nextBatter.name;
+      inn.nextBatterIndex += 1;
+      return;
+    }
+    if (
+      next.rules.lastManStanding &&
+      inn.nonStriker &&
+      !inn.batStats[inn.nonStriker]?.out
+    ) {
+      inn.striker = inn.nonStriker;
+      inn.nonStriker = "";
+      return;
+    }
+    if (hasExtraWicket(next, inn.battingTeam) && !inn.extraWicketUsed) {
+      const extra = inn.dismissedOrder[0] || outName;
+      inn.extraWicketUsed = true;
+      inn.striker = extra;
+      if (inn.batStats[extra]) {
+        inn.batStats[extra].extra = true;
+        inn.batStats[extra].out = false;
+      }
+    }
+  }
+  function applyScore(type, runs = 0, wicketInfo = null) {
+    if (!match || publicMode || inningsOver || matchOver || babyDecisionPending)
+      return;
+    snapshot();
+    updateCurrentInnings((inn, next) => {
+      const striker = inn.striker;
+      const bowler = inn.bowler;
+      const isLegal = !["wd", "nb"].includes(type);
+      const isWicket = type === "wicket";
+      const meta = isWicket ? getWicketMeta(wicketInfo?.type) : null;
+      const battingRuns = type === "run" || type === "nb" ? runs : 0;
+      const extraRuns =
+        type === "wd" || type === "nb"
+          ? 1
+          : ["bye", "legBye"].includes(type)
+            ? runs
+            : 0;
+      const totalRuns = battingRuns + extraRuns;
+      inn.runs += totalRuns;
+      if (type === "wd") inn.extras.wd += 1;
+      if (type === "nb") inn.extras.nb += 1;
+      if (type === "bye") inn.extras.b += runs;
+      if (type === "legBye") inn.extras.lb += runs;
+      if (isLegal) {
+        inn.balls += 1;
+        inn.currentOverBalls += 1;
+      }
+      if (bowler && inn.bowlStats[bowler]) {
+        if (!["bye", "legBye"].includes(type))
+          inn.bowlStats[bowler].runs += totalRuns;
+        if (isLegal) inn.bowlStats[bowler].balls += 1;
+        if (type === "wd") inn.bowlStats[bowler].wides += 1;
+        if (type === "nb") inn.bowlStats[bowler].noBalls += 1;
+        if (isWicket && meta?.bowlerCredit) inn.bowlStats[bowler].wickets += 1;
+      }
+      if (striker && inn.batStats[striker]) {
+        if (type === "run") {
+          inn.batStats[striker].runs += battingRuns;
+          inn.batStats[striker].balls += 1;
+          if (runs === 4) inn.batStats[striker].fours += 1;
+          if (runs === 6) inn.batStats[striker].sixes += 1;
+        }
+        if (type === "nb" && battingRuns > 0) {
+          inn.batStats[striker].runs += battingRuns;
+          if (runs === 4) inn.batStats[striker].fours += 1;
+          if (runs === 6) inn.batStats[striker].sixes += 1;
+        }
+        if (["bye", "legBye"].includes(type)) inn.batStats[striker].balls += 1;
+        if (isWicket) {
+          inn.batStats[striker].balls += 1;
+          inn.batStats[striker].out = true;
+          inn.batStats[striker].dismissal = dismissalText(
+            meta.key,
+            bowler,
+            wicketInfo?.fielder || "",
+          );
+          if (!inn.dismissedOrder.includes(striker))
+            inn.dismissedOrder.push(striker);
+        }
+      }
+      if (isWicket) {
+        inn.wickets += 1;
+        bringNextBatter(inn, next, striker);
+      }
+      const event = {
+        id: uid(),
+        type,
+        runs: battingRuns || runs,
+        totalRuns,
+        ball: `${inn.completedOvers}.${isLegal ? inn.currentOverBalls : `${inn.currentOverBalls}*`}`,
+        striker,
+        bowler,
+        wicketType: wicketInfo?.type || "",
+        fielder: wicketInfo?.fielder || "",
+        at: new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      };
+      inn.timeline.unshift(event);
+      inn.legalEvents.unshift(event);
+      inn.currentOverEvents.push(event);
+      if (isLastManStandingInInnings(next, inn)) inn.nonStriker = "";
+      const babyPause = inn.currentOverIsBaby && inn.currentOverBalls === 3;
+      const overDone = isLegal && inn.currentOverBalls >= inn.currentOverTarget;
+      if (overDone && !babyPause) completeOver(inn, next);
+      else if (
+        !isWicket &&
+        ["run", "bye", "legBye", "nb"].includes(type) &&
+        runs % 2 === 1
+      )
+        swapStrike(inn, next);
+    });
+  }
+  function submitWicket() {
+    const meta = getWicketMeta(wicketType);
+    if (meta.requiresLbw && !match?.rules?.lbw) return;
+    if (wicketType === "caught" && wicketFielder === currentInnings?.bowler)
+      return;
+    applyScore("wicket", 0, { type: wicketType, fielder: wicketFielder });
+    setWicketPanelOpen(false);
+    setWicketFielder("");
+  }
+  function startNextInnings(options = {}) {
+    if (!match || publicMode || matchOver || !hasNextInnings) return;
+    snapshot();
+    setMatch((prev) => {
+      const next = structuredClone(prev);
+      if (options.followOn) next.followOnEnforced = true;
+      const nextIndex = next.currentInningsIndex + 1;
+      const order = getBattingOrder(next);
+      const battingTeam =
+        order[nextIndex] ||
+        otherTeam(next.innings[next.currentInningsIndex].battingTeam);
+      const bowlingTeam = otherTeam(battingTeam);
+      const oversLimit =
+        next.format === "test" ? null : Number(config.overs || 1);
+      next.innings.push(
+        makeInnings({
+          battingTeam,
+          bowlingTeam,
+          oversLimit,
+          teams: next.teams,
+        }),
+      );
+      next.currentInningsIndex = nextIndex;
+      return next;
+    });
+    setSelectedScorecardInningsIndex(match.currentInningsIndex + 1);
+  }
+  function declareInnings() {
+    if (
+      !match ||
+      publicMode ||
+      matchOver ||
+      match.format !== "test" ||
+      inningsOver
+    )
+      return;
+    snapshot();
+    updateCurrentInnings((inn) => {
+      inn.declared = true;
+    });
+  }
+  function endMatch() {
+    if (!match || publicMode) return;
+    snapshot();
+    setMatch((prev) => {
+      const next = structuredClone(prev);
+      next.status = "completed";
+      next.result = getMatchResult(next);
+      return next;
+    });
+    setTab("summary");
+  }
+  async function shareLink() {
+    const url = `${window.location.origin}${window.location.pathname}?view=public&match=${match?.id || "demo"}`;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {}
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  }
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+        <div className="rounded-3xl bg-white/10 p-6 ring-1 ring-white/15">
+          <p className="text-xl font-black">Loading RCC Scoring...</p>
+        </div>
+      </div>
+    );
+  }
 
-  const setupRoot = darkMode ? "min-h-screen bg-slate-950 text-white p-4 md:p-8" : "min-h-screen bg-slate-100 text-slate-950 p-4 md:p-8";
-  const setupPanel = darkMode ? "rounded-3xl bg-white/10 ring-1 ring-white/15 backdrop-blur p-5 shadow-2xl" : "rounded-3xl bg-white ring-1 ring-slate-200 p-5 shadow-sm";
+  if (!session && queryMode !== "public") {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-3xl bg-white/10 p-6 ring-1 ring-white/15 shadow-2xl">
+          <div className="inline-flex items-center gap-2 rounded-full bg-emerald-400 text-slate-950 px-4 py-2 text-sm font-black">
+            {APP_NAME} · {APP_VERSION}
+          </div>
+
+          <h1 className="mt-5 text-4xl font-black">Sign in to score</h1>
+          <p className="mt-3 text-slate-300">
+            Use your Google account to access scorer mode. Public viewer links
+            will stay read-only later.
+          </p>
+
+          <button
+            onClick={signInWithGoogle}
+            className="mt-6 w-full rounded-2xl bg-white text-slate-950 px-5 py-4 font-black hover:bg-slate-100"
+          >
+            Continue with Google
+          </button>
+        </div>
+      </div>
+    );
+  }
+  const setupRoot = darkMode
+    ? "min-h-screen bg-slate-950 text-white p-4 md:p-8"
+    : "min-h-screen bg-slate-100 text-slate-950 p-4 md:p-8";
+  const setupPanel = darkMode
+    ? "rounded-3xl bg-white/10 ring-1 ring-white/15 backdrop-blur p-5 shadow-2xl"
+    : "rounded-3xl bg-white ring-1 ring-slate-200 p-5 shadow-sm";
   const setupMuted = darkMode ? "text-slate-300" : "text-slate-600";
 
-  if (screen === "setup") return <div className={setupRoot}><div className="max-w-7xl mx-auto"><motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} className="mb-8"><div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-emerald-100 text-emerald-900 ring-1 ring-emerald-200"><Zap size={16} /> {APP_NAME} · {APP_VERSION}</div><div className="mt-5 flex flex-col gap-4 md:flex-row md:items-end md:justify-between"><h1 className="text-4xl md:text-6xl font-black tracking-tight">{APP_NAME}</h1><button onClick={() => setDarkMode(!darkMode)} className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-black flex items-center gap-2">{darkMode ? <Sun size={18} /> : <Moon size={18} />} {darkMode ? "Light mode" : "Dark mode"}</button></div><p className={`mt-3 max-w-3xl text-lg ${setupMuted}`}>Build teams by dragging players, choose match rules, then score from one owner device and share a read-only live score link.</p></motion.div><div className="grid xl:grid-cols-[.95fr_1.05fr] gap-5"><section className={setupPanel}><h2 className="text-2xl font-bold flex items-center gap-2"><Trophy /> Match Setup</h2><div className="mt-5 grid md:grid-cols-2 gap-4"><label className="md:col-span-2"><span className={`text-sm ${setupMuted}`}>Match name</span><input className="mt-1 w-full rounded-2xl border border-slate-200 p-3 outline-none" placeholder="Match name (you can put the date here)" value={config.matchName} onChange={(e) => setConfig({ ...config, matchName: e.target.value })} /></label><div className="md:col-span-2 grid grid-cols-2 gap-2">{[["limited", "Limited overs"], ["test", "Test / double innings"]].map(([key, label]) => <button key={key} onClick={() => setConfig({ ...config, format: key })} className={`rounded-2xl p-3 font-semibold ring-1 ${config.format === key ? "bg-emerald-400 text-slate-950" : "bg-slate-100"}`}>{label}</button>)}</div><label><span className={`text-sm ${setupMuted}`}>Overs per innings</span><input type="number" min="1" disabled={config.format === "test"} className="mt-1 w-full rounded-2xl border border-slate-200 p-3 outline-none disabled:opacity-40" value={config.overs} onChange={(e) => setConfig({ ...config, overs: Number(e.target.value) })} /></label><label><span className={`text-sm ${setupMuted}`}>Powerplay overs</span><input type="number" min="0" disabled={config.format === "test"} className="mt-1 w-full rounded-2xl border border-slate-200 p-3 outline-none disabled:opacity-40" value={config.powerplayOvers} onChange={(e) => setConfig({ ...config, powerplayOvers: Number(e.target.value) })} /></label><div className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200"><p className={`text-sm ${setupMuted}`}>Toss decision</p><p className="font-black mt-1">After Start Match</p></div><div className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200"><p className={`text-sm ${setupMuted}`}>Wickets</p><p className="font-black mt-1">Auto from team size + LMS</p></div></div><div className="mt-6 rounded-3xl bg-slate-950/80 text-white p-4"><h3 className="text-lg font-black flex items-center gap-2"><Settings2 size={19} /> Match Rules</h3><div className="mt-3 grid sm:grid-cols-2 gap-3"><RuleCheck checked={config.rules.lastManStanding} onChange={(v) => setConfig({ ...config, rules: { ...config.rules, lastManStanding: v } })} title="Last man standing" desc="On by default." /><RuleCheck checked={config.rules.lbw} onChange={(v) => setConfig({ ...config, rules: { ...config.rules, lbw: v } })} title="LBW allowed" desc="Leg byes become available." /><RuleCheck checked={config.rules.byesAllowed} onChange={(v) => setConfig({ ...config, rules: { ...config.rules, byesAllowed: v } })} title="Byes allowed" desc="Off by default." /><RuleCheck checked={config.rules.babyOversAllowed} onChange={(v) => setConfig({ ...config, rules: { ...config.rules, babyOversAllowed: v } })} title="Baby overs allowed" desc="On by default." /><label className="rounded-2xl bg-white/10 p-4 ring-1 ring-white/10"><span className="font-black block">Baby overs per innings</span><input type="number" min="1" disabled={!config.rules.babyOversAllowed} className="mt-2 w-full rounded-2xl bg-slate-950 border border-white/10 p-3" value={config.rules.babyOversPerInnings} onChange={(e) => setConfig({ ...config, rules: { ...config.rules, babyOversPerInnings: Number(e.target.value) } })} /></label></div></div><div className="mt-6 rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-200"><h3 className="text-lg font-black flex items-center gap-2"><UserPlus size={19} /> Add Players</h3><textarea rows={2} className="mt-3 w-full rounded-2xl border border-slate-200 p-3" placeholder="Example: Aman, Rohan, Dev" value={newPlayer} onChange={(e) => setNewPlayer(e.target.value)} /><button onClick={addBulkPlayers} className="mt-2 rounded-2xl bg-emerald-400 text-slate-950 px-4 py-3 font-black">Add all</button></div></section><section className="space-y-5"><div className="grid md:grid-cols-3 gap-5"><section onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData("playerId"); if (id) movePlayer(id, "pool"); }} className="rounded-3xl bg-white/10 ring-1 ring-white/15 p-4 min-h-72"><h3 className="font-black text-xl flex items-center gap-2"><Users /> Player Pool</h3><div className="mt-4 space-y-2">{playerLists.pool.map((p) => <PlayerCard key={p.id} player={p} from="pool" onMove={movePlayer} />)}</div></section><TeamDrop name={config.teamAName} setName={(v) => setConfig({ ...config, teamAName: v })} subtitle="Toss decision after Start Match" players={playerLists.a} teamKey="a" onMove={movePlayer} /><TeamDrop name={config.teamBName} setName={(v) => setConfig({ ...config, teamBName: v })} subtitle="Toss decision after Start Match" players={playerLists.b} teamKey="b" onMove={movePlayer} /></div><div className={setupPanel}><div className="flex flex-wrap gap-3 justify-between items-center"><div><h2 className="text-2xl font-black flex items-center gap-2"><ShieldCheck /> Ready?</h2>{!canStart && <p className="mt-2 text-amber-500 font-bold">Add at least one player to both teams.</p>}</div><div className="flex gap-2"><button onClick={startMatch} disabled={!canStart} className="rounded-2xl bg-emerald-400 text-slate-950 px-6 py-4 font-black disabled:opacity-40 flex items-center gap-2"><Play size={18} /> Start Match</button><button onClick={() => setPlayerLists((l) => ({ ...l, pool: [] }))} className="rounded-2xl bg-slate-100 px-4 py-4 font-bold flex items-center gap-2"><Trash2 size={18} /> Clear pool</button></div></div></div></section></div></div></div>;
+  if (screen === "setup")
+    return (
+      <div className={setupRoot}>
+        <div className="max-w-7xl mx-auto">
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-8"
+          >
+            <div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-emerald-100 text-emerald-900 ring-1 ring-emerald-200">
+              <Zap size={16} /> {APP_NAME} · {APP_VERSION}
+            </div>
+            <div className="mt-5 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+              <h1 className="text-4xl md:text-6xl font-black tracking-tight">
+                {APP_NAME}
+              </h1>
+              <button
+                onClick={() => setDarkMode(!darkMode)}
+                className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-black flex items-center gap-2"
+              >
+                {darkMode ? <Sun size={18} /> : <Moon size={18} />}{" "}
+                {darkMode ? "Light mode" : "Dark mode"}
+              </button>
+            </div>
+            <p className={`mt-3 max-w-3xl text-lg ${setupMuted}`}>
+              Build teams by dragging players, choose match rules, then score
+              from one owner device and share a read-only live score link.
+            </p>
+            {session?.user?.email && (
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <span className="rounded-2xl bg-emerald-100 text-emerald-900 px-4 py-2 text-sm font-black">
+                  Logged in as {session.user.email}
+                </span>
+                <button
+                  onClick={signOut}
+                  className="rounded-2xl bg-rose-100 text-rose-800 px-4 py-2 text-sm font-black hover:bg-rose-200"
+                >
+                  Sign out
+                </button>
+              </div>
+            )}
+          </motion.div>
+          <div className="grid xl:grid-cols-[.95fr_1.05fr] gap-5">
+            <section className={setupPanel}>
+              <h2 className="text-2xl font-bold flex items-center gap-2">
+                <Trophy /> Match Setup
+              </h2>
+              <div className="mt-5 grid md:grid-cols-2 gap-4">
+                <label className="md:col-span-2">
+                  <span className={`text-sm ${setupMuted}`}>Match name</span>
+                  <input
+                    className="mt-1 w-full rounded-2xl border border-slate-200 p-3 outline-none"
+                    placeholder="Match name (you can put the date here)"
+                    value={config.matchName}
+                    onChange={(e) =>
+                      setConfig({ ...config, matchName: e.target.value })
+                    }
+                  />
+                </label>
+                <div className="md:col-span-2 grid grid-cols-2 gap-2">
+                  {[
+                    ["limited", "Limited overs"],
+                    ["test", "Test / double innings"],
+                  ].map(([key, label]) => (
+                    <button
+                      key={key}
+                      onClick={() => setConfig({ ...config, format: key })}
+                      className={`rounded-2xl p-3 font-semibold ring-1 ${config.format === key ? "bg-emerald-400 text-slate-950" : "bg-slate-100"}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <label>
+                  <span className={`text-sm ${setupMuted}`}>
+                    Overs per innings
+                  </span>
+                  <input
+                    type="number"
+                    min="1"
+                    disabled={config.format === "test"}
+                    className="mt-1 w-full rounded-2xl border border-slate-200 p-3 outline-none disabled:opacity-40"
+                    value={config.overs}
+                    onChange={(e) =>
+                      setConfig({ ...config, overs: Number(e.target.value) })
+                    }
+                  />
+                </label>
+                <label>
+                  <span className={`text-sm ${setupMuted}`}>
+                    Powerplay overs
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    disabled={config.format === "test"}
+                    className="mt-1 w-full rounded-2xl border border-slate-200 p-3 outline-none disabled:opacity-40"
+                    value={config.powerplayOvers}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        powerplayOvers: Number(e.target.value),
+                      })
+                    }
+                  />
+                </label>
+                <div className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
+                  <p className={`text-sm ${setupMuted}`}>Toss decision</p>
+                  <p className="font-black mt-1">After Start Match</p>
+                </div>
+                <div className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
+                  <p className={`text-sm ${setupMuted}`}>Wickets</p>
+                  <p className="font-black mt-1">Auto from team size + LMS</p>
+                </div>
+              </div>
+              <div className="mt-6 rounded-3xl bg-slate-950/80 text-white p-4">
+                <h3 className="text-lg font-black flex items-center gap-2">
+                  <Settings2 size={19} /> Match Rules
+                </h3>
+                <div className="mt-3 grid sm:grid-cols-2 gap-3">
+                  <RuleCheck
+                    checked={config.rules.lastManStanding}
+                    onChange={(v) =>
+                      setConfig({
+                        ...config,
+                        rules: { ...config.rules, lastManStanding: v },
+                      })
+                    }
+                    title="Last man standing"
+                    desc="On by default."
+                  />
+                  <RuleCheck
+                    checked={config.rules.lbw}
+                    onChange={(v) =>
+                      setConfig({
+                        ...config,
+                        rules: { ...config.rules, lbw: v },
+                      })
+                    }
+                    title="LBW allowed"
+                    desc="Leg byes become available."
+                  />
+                  <RuleCheck
+                    checked={config.rules.byesAllowed}
+                    onChange={(v) =>
+                      setConfig({
+                        ...config,
+                        rules: { ...config.rules, byesAllowed: v },
+                      })
+                    }
+                    title="Byes allowed"
+                    desc="Off by default."
+                  />
+                  <RuleCheck
+                    checked={config.rules.babyOversAllowed}
+                    onChange={(v) =>
+                      setConfig({
+                        ...config,
+                        rules: { ...config.rules, babyOversAllowed: v },
+                      })
+                    }
+                    title="Baby overs allowed"
+                    desc="On by default."
+                  />
+                  <label className="rounded-2xl bg-white/10 p-4 ring-1 ring-white/10">
+                    <span className="font-black block">
+                      Baby overs per innings
+                    </span>
+                    <input
+                      type="number"
+                      min="1"
+                      disabled={!config.rules.babyOversAllowed}
+                      className="mt-2 w-full rounded-2xl bg-slate-950 border border-white/10 p-3"
+                      value={config.rules.babyOversPerInnings}
+                      onChange={(e) =>
+                        setConfig({
+                          ...config,
+                          rules: {
+                            ...config.rules,
+                            babyOversPerInnings: Number(e.target.value),
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              </div>
+              <div className="mt-6 rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-200">
+                <h3 className="text-lg font-black flex items-center gap-2">
+                  <UserPlus size={19} /> Add Players
+                </h3>
+                <textarea
+                  rows={2}
+                  className="mt-3 w-full rounded-2xl border border-slate-200 p-3"
+                  placeholder="Example: Aman, Rohan, Dev"
+                  value={newPlayer}
+                  onChange={(e) => setNewPlayer(e.target.value)}
+                />
+                <button
+                  onClick={addBulkPlayers}
+                  className="mt-2 rounded-2xl bg-emerald-400 text-slate-950 px-4 py-3 font-black"
+                >
+                  Add all
+                </button>
+              </div>
+            </section>
+            <section className="space-y-5">
+              <div className="grid md:grid-cols-3 gap-5">
+                <section
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const id = e.dataTransfer.getData("playerId");
+                    if (id) movePlayer(id, "pool");
+                  }}
+                  className="rounded-3xl bg-white/10 ring-1 ring-white/15 p-4 min-h-72"
+                >
+                  <h3 className="font-black text-xl flex items-center gap-2">
+                    <Users /> Player Pool
+                  </h3>
+                  <div className="mt-4 space-y-2">
+                    {playerLists.pool.map((p) => (
+                      <PlayerCard
+                        key={p.id}
+                        player={p}
+                        from="pool"
+                        onMove={movePlayer}
+                      />
+                    ))}
+                  </div>
+                </section>
+                <TeamDrop
+                  name={config.teamAName}
+                  setName={(v) => setConfig({ ...config, teamAName: v })}
+                  subtitle="Toss decision after Start Match"
+                  players={playerLists.a}
+                  teamKey="a"
+                  onMove={movePlayer}
+                />
+                <TeamDrop
+                  name={config.teamBName}
+                  setName={(v) => setConfig({ ...config, teamBName: v })}
+                  subtitle="Toss decision after Start Match"
+                  players={playerLists.b}
+                  teamKey="b"
+                  onMove={movePlayer}
+                />
+              </div>
+              <div className={setupPanel}>
+                <div className="flex flex-wrap gap-3 justify-between items-center">
+                  <div>
+                    <h2 className="text-2xl font-black flex items-center gap-2">
+                      <ShieldCheck /> Ready?
+                    </h2>
+                    {!canStart && (
+                      <p className="mt-2 text-amber-500 font-bold">
+                        Add at least one player to both teams.
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={startMatch}
+                      disabled={!canStart}
+                      className="rounded-2xl bg-emerald-400 text-slate-950 px-6 py-4 font-black disabled:opacity-40 flex items-center gap-2"
+                    >
+                      <Play size={18} /> Start Match
+                    </button>
+                    <button
+                      onClick={() =>
+                        setPlayerLists((l) => ({ ...l, pool: [] }))
+                      }
+                      className="rounded-2xl bg-slate-100 px-4 py-4 font-bold flex items-center gap-2"
+                    >
+                      <Trash2 size={18} /> Clear pool
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    );
 
-  if (screen === "toss") return <div className={setupRoot}><div className="max-w-5xl mx-auto"><div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-emerald-100 text-emerald-900 ring-1 ring-emerald-200"><Trophy size={16} /> Toss / first innings decision · {APP_VERSION}</div><div className="mt-6 grid lg:grid-cols-[1fr_.8fr] gap-5"><section className={setupPanel}><h1 className="text-3xl md:text-5xl font-black tracking-tight">Who is doing what first?</h1><p className={`mt-3 ${setupMuted}`}>Ask the scorer after the real toss. Choose who is batting first.</p><div className="mt-6 grid md:grid-cols-2 gap-3">{[["a", config.teamAName || "Team A"], ["b", config.teamBName || "Team B"]].map(([id, name]) => <button key={id} onClick={() => setConfig({ ...config, battingFirst: id })} className={`rounded-3xl p-5 text-left font-black ring-1 ${config.battingFirst === id ? "bg-emerald-400 text-slate-950" : "bg-white"}`}><span className="block text-2xl">{name}</span><span className="text-sm opacity-75">Bat first</span></button>)}</div><div className="mt-6 flex gap-3"><button onClick={confirmTossAndStartMatch} className="rounded-2xl bg-emerald-400 text-slate-950 px-6 py-4 font-black flex items-center gap-2"><Play size={18} /> Start scoring</button><button onClick={() => setScreen("setup")} className="rounded-2xl bg-slate-100 px-6 py-4 font-bold">Back</button></div></section><aside className={setupPanel}><h2 className="text-2xl font-black">Preview</h2><p className="mt-4">Batting first: <b>{config.battingFirst === "a" ? config.teamAName : config.teamBName}</b></p><p>Bowling first: <b>{config.battingFirst === "a" ? config.teamBName : config.teamAName}</b></p><p>Format: <b>{config.format === "test" ? "Test / double innings" : `${config.overs} overs`}</b></p></aside></div></div></div>;
+  if (screen === "toss")
+    return (
+      <div className={setupRoot}>
+        <div className="max-w-5xl mx-auto">
+          <div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-emerald-100 text-emerald-900 ring-1 ring-emerald-200">
+            <Trophy size={16} /> Toss / first innings decision · {APP_VERSION}
+          </div>
+          <div className="mt-6 grid lg:grid-cols-[1fr_.8fr] gap-5">
+            <section className={setupPanel}>
+              <h1 className="text-3xl md:text-5xl font-black tracking-tight">
+                Who is doing what first?
+              </h1>
+              <p className={`mt-3 ${setupMuted}`}>
+                Ask the scorer after the real toss. Choose who is batting first.
+              </p>
+              <div className="mt-6 grid md:grid-cols-2 gap-3">
+                {[
+                  ["a", config.teamAName || "Team A"],
+                  ["b", config.teamBName || "Team B"],
+                ].map(([id, name]) => (
+                  <button
+                    key={id}
+                    onClick={() => setConfig({ ...config, battingFirst: id })}
+                    className={`rounded-3xl p-5 text-left font-black ring-1 ${config.battingFirst === id ? "bg-emerald-400 text-slate-950" : "bg-white"}`}
+                  >
+                    <span className="block text-2xl">{name}</span>
+                    <span className="text-sm opacity-75">Bat first</span>
+                  </button>
+                ))}
+              </div>
+              <div className="mt-6 flex gap-3">
+                <button
+                  onClick={confirmTossAndStartMatch}
+                  className="rounded-2xl bg-emerald-400 text-slate-950 px-6 py-4 font-black flex items-center gap-2"
+                >
+                  <Play size={18} /> Start scoring
+                </button>
+                <button
+                  onClick={() => setScreen("setup")}
+                  className="rounded-2xl bg-slate-100 px-6 py-4 font-bold"
+                >
+                  Back
+                </button>
+              </div>
+            </section>
+            <aside className={setupPanel}>
+              <h2 className="text-2xl font-black">Preview</h2>
+              <p className="mt-4">
+                Batting first:{" "}
+                <b>
+                  {config.battingFirst === "a"
+                    ? config.teamAName
+                    : config.teamBName}
+                </b>
+              </p>
+              <p>
+                Bowling first:{" "}
+                <b>
+                  {config.battingFirst === "a"
+                    ? config.teamBName
+                    : config.teamAName}
+                </b>
+              </p>
+              <p>
+                Format:{" "}
+                <b>
+                  {config.format === "test"
+                    ? "Test / double innings"
+                    : `${config.overs} overs`}
+                </b>
+              </p>
+            </aside>
+          </div>
+        </div>
+      </div>
+    );
 
-  return <div className={`${darkMode ? "rcc-dark " : ""}min-h-screen bg-slate-100 text-slate-950 p-4 md:p-8`}><style>{darkMode ? `.rcc-dark{background:#020617;color:#f8fafc}.rcc-dark .bg-white,.rcc-dark .bg-slate-50,.rcc-dark .bg-slate-100{background-color:#0f172a!important}.rcc-dark .text-slate-950,.rcc-dark .text-slate-700,.rcc-dark .text-slate-600{color:#f8fafc!important}.rcc-dark .text-slate-500{color:#cbd5e1!important}.rcc-dark .ring-slate-200,.rcc-dark .border-slate-200{border-color:#334155!important;--tw-ring-color:#334155!important}.rcc-dark select,.rcc-dark input{background:#020617!important;color:#f8fafc!important}` : ""}</style><div className="max-w-7xl mx-auto"><header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-5"><div><div className="flex flex-wrap items-center gap-2 text-sm"><span className="rounded-full bg-slate-950 text-white px-3 py-1 font-semibold">{match.name}</span><span className="rounded-full bg-emerald-100 text-emerald-800 px-3 py-1 font-semibold">{match.version}</span><span className="rounded-full bg-emerald-100 text-emerald-800 px-3 py-1 font-semibold">Innings {match.currentInningsIndex + 1}/{maxInnings}</span>{currentInnings.declared && <span className="rounded-full bg-orange-100 text-orange-800 px-3 py-1 font-semibold">Declared</span>}{match.followOnEnforced && <span className="rounded-full bg-purple-100 text-purple-800 px-3 py-1 font-semibold">Follow-on</span>}{publicMode && <span className="rounded-full bg-sky-100 text-sky-800 px-3 py-1 font-semibold">Read-only</span>}</div><h1 className="mt-3 text-3xl md:text-5xl font-black tracking-tight">{battingTeam.name} vs {bowlingTeam.name}</h1></div><div className="flex gap-2"><button onClick={() => setDarkMode(!darkMode)} className="rounded-2xl bg-white px-4 py-3 font-bold ring-1 ring-slate-200 flex items-center gap-2">{darkMode ? <Sun size={17} /> : <Moon size={17} />} {darkMode ? "Light" : "Dark"}</button><button onClick={() => setPublicMode(!publicMode)} className="rounded-2xl bg-white px-4 py-3 font-bold ring-1 ring-slate-200 flex items-center gap-2">{publicMode ? <Lock size={17} /> : <Eye size={17} />} {publicMode ? "Scorer" : "Public"}</button><button onClick={shareLink} className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-bold flex items-center gap-2"><Share2 size={17} /> {copied ? "Copied" : "Share"}</button></div></header>{matchOver && <div className="mb-5 rounded-[2rem] bg-emerald-50 p-5 ring-1 ring-emerald-200 text-emerald-900"><h2 className="text-2xl font-black flex items-center gap-2"><Flag /> Result</h2><p className="mt-1 text-lg font-bold">{resultText}</p></div>}<main className="grid xl:grid-cols-[1fr_420px] gap-5"><section className="space-y-5"><div className="rounded-[2rem] bg-white p-5 md:p-7 shadow-sm ring-1 ring-slate-200"><div className="grid md:grid-cols-[1fr_auto] gap-5 items-center"><div><p className="text-slate-500 font-semibold">Batting now</p><div className="mt-2 flex flex-wrap items-end gap-3"><h2 className="text-6xl md:text-8xl font-black tracking-tighter">{currentInnings.runs}/{currentInnings.wickets}</h2><div className="pb-2"><p className="text-2xl font-black">{inningsOversText(currentInnings)} overs</p><p className="text-slate-500">CRR {rr(currentInnings.runs, currentInnings.balls)}</p></div></div>{target && <p className="mt-3 text-lg font-bold">Target: {target} · Need {Math.max(target - currentInnings.runs, 0)} from {Number.isFinite(ballsLeft) ? ballsLeft : "∞"} balls · RRR {requiredRR(target, currentInnings.runs, ballsLeft)}</p>}</div><div className="rounded-3xl bg-slate-950 text-white p-5"><p className="text-slate-400 text-sm">Extras</p><p className="text-xl font-black mt-1">{currentInnings.extras.wd + currentInnings.extras.nb + currentInnings.extras.b + currentInnings.extras.lb}</p><p className="text-slate-400 text-sm">Wd {currentInnings.extras.wd}, Nb {currentInnings.extras.nb}, B {currentInnings.extras.b}, Lb {currentInnings.extras.lb}</p></div></div></div><div className="rounded-[2rem] bg-white p-5 shadow-sm ring-1 ring-slate-200"><div className="flex gap-2 overflow-x-auto pb-1">{[["score", "Scoring"], ["stats", "Score Card"], ["timeline", "Ball Timeline"], ["summary", "Match Summary"]].map(([key, label]) => <button key={key} onClick={() => setTab(key)} className={`rounded-2xl px-4 py-3 font-bold whitespace-nowrap ${tab === key ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-700"}`}>{label}</button>)}</div>{tab === "score" && <div className="mt-5 grid lg:grid-cols-[1fr_280px] gap-5"><div><div className={`grid ${isLastManNow ? "sm:grid-cols-2" : "sm:grid-cols-3"} gap-3 mb-4`}><label><span className="text-xs font-bold text-slate-500 uppercase">Striker</span><select disabled={publicMode || matchOver} className="mt-1 w-full rounded-2xl border border-slate-200 p-3 bg-white" value={currentInnings.striker} onChange={(e) => setRole("striker", e.target.value)}>{battingTeam.players.map((p) => <option key={p.id}>{p.name}</option>)}</select></label>{!isLastManNow && <label><span className="text-xs font-bold text-slate-500 uppercase">Non-striker</span><select disabled={publicMode || matchOver} className="mt-1 w-full rounded-2xl border border-slate-200 p-3 bg-white" value={currentInnings.nonStriker} onChange={(e) => setRole("nonStriker", e.target.value)}>{battingTeam.players.map((p) => <option key={p.id}>{p.name}</option>)}</select></label>}<label><span className="text-xs font-bold text-slate-500 uppercase">Bowler</span><select disabled={publicMode || matchOver || !canChangeBowler} className="mt-1 w-full rounded-2xl border border-slate-200 p-3 bg-white" value={currentInnings.bowler} onChange={(e) => setRole("bowler", e.target.value)}>{bowlingTeam.players.map((p) => <option key={p.id} disabled={isBowlerOptionDisabled(p.name)}>{p.name}{isBowlerOptionDisabled(p.name) ? " (not allowed)" : ""}</option>)}</select></label></div>{babyDecisionPending && <div className="mb-4 rounded-2xl bg-pink-50 p-4 text-pink-900 font-semibold ring-1 ring-pink-100"><p>Baby over has reached 3 legal balls.</p><div className="mt-3 flex flex-wrap gap-2"><button disabled={publicMode} onClick={endBabyOver} className="rounded-2xl bg-pink-600 text-white px-4 py-3 font-black">Change bowler for remaining 3 balls</button><button disabled={publicMode} onClick={makeBabyOverFull} className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-black">Give full over to same bowler</button></div></div>}{inningsOver && !matchOver && <div className="mb-4 rounded-2xl bg-amber-50 p-4 text-amber-900 font-semibold ring-1 ring-amber-100"><p>{currentInnings.declared ? "Innings declared." : "Innings complete."}</p><div className="mt-3 flex flex-wrap gap-2">{followOnAvailable && hasNextInnings && <button disabled={publicMode} onClick={() => startNextInnings({ followOn: true })} className="rounded-2xl bg-purple-600 text-white px-4 py-3 font-black">Enforce follow-on</button>}{hasNextInnings && <button disabled={publicMode} onClick={() => startNextInnings()} className="rounded-2xl bg-emerald-600 text-white px-4 py-3 font-black">Start next innings</button>}<button disabled={publicMode} onClick={endMatch} className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-black">End match</button></div></div>}<div className="grid grid-cols-4 md:grid-cols-8 gap-3">{[0, 1, 2, 3, 4, 6].map((r) => <button key={r} disabled={publicMode || inningsOver || matchOver || babyDecisionPending} onClick={() => applyScore("run", r)} className={`aspect-square rounded-3xl text-white text-3xl font-black shadow disabled:opacity-35 ${r === 6 ? "bg-emerald-600" : r === 4 ? "bg-sky-600" : "bg-slate-950"}`}>{r === 0 ? "•" : r}</button>)}<button disabled={publicMode || inningsOver || matchOver || babyDecisionPending} onClick={() => setWicketPanelOpen(!wicketPanelOpen)} className="aspect-square rounded-3xl bg-rose-600 text-white text-3xl font-black">W</button><button disabled={publicMode || inningsOver || matchOver || babyDecisionPending} onClick={() => applyScore("wd", 0)} className="aspect-square rounded-3xl bg-amber-400 text-slate-950 text-2xl font-black">Wd</button></div>{wicketPanelOpen && <div className="mt-4 rounded-3xl bg-rose-50 p-4 ring-1 ring-rose-100"><h3 className="font-black mb-3 text-rose-900">Wicket details</h3><div className="grid md:grid-cols-2 gap-3"><select className="rounded-2xl border border-rose-200 p-3 bg-white" value={wicketType} onChange={(e) => setWicketType(e.target.value)}>{wicketTypes.filter((w) => !w.requiresLbw || match.rules.lbw).map((w) => <option key={w.key} value={w.key}>{w.label}</option>)}</select>{getWicketMeta(wicketType).needsFielder && <select className="rounded-2xl border border-rose-200 p-3 bg-white" value={wicketFielder} onChange={(e) => setWicketFielder(e.target.value)}><option value="">Select fielder</option>{bowlingTeam.players.filter((p) => wicketType !== "caught" || p.name !== currentInnings.bowler).map((p) => <option key={p.id}>{p.name}</option>)}</select>}</div><div className="mt-3 flex gap-2"><button onClick={submitWicket} className="rounded-2xl bg-rose-600 text-white px-4 py-3 font-black">Add wicket</button><button onClick={() => setWicketPanelOpen(false)} className="rounded-2xl bg-white px-4 py-3 font-black">Cancel</button></div></div>}<ScoringExtras title="No ball + bat runs" buttons={[0, 1, 2, 3, 4, 6]} prefix="Nb" disabled={publicMode || inningsOver || matchOver || babyDecisionPending} onClick={(r) => applyScore("nb", r)} />{match.rules.byesAllowed && <ScoringExtras title="Byes" buttons={[1, 2, 3, 4, 6]} prefix="B" disabled={publicMode || inningsOver || matchOver || babyDecisionPending} onClick={(r) => applyScore("bye", r)} />}{match.rules.lbw && <ScoringExtras title="Leg byes" buttons={[1, 2, 3, 4, 6]} prefix="Lb" disabled={publicMode || inningsOver || matchOver || babyDecisionPending} onClick={(r) => applyScore("legBye", r)} />}<div className="mt-4 flex flex-wrap gap-2"><button disabled={!history.length || publicMode} onClick={undo} className="rounded-2xl bg-slate-100 px-4 py-3 font-bold flex items-center gap-2"><RotateCcw size={17} /> Undo</button>{canCallBabyOver && <button disabled={publicMode} onClick={callBabyOver} className="rounded-2xl bg-pink-500 text-white px-4 py-3 font-black flex items-center gap-2"><Baby size={17} /> Call baby over</button>}{match.format === "test" && !inningsOver && !matchOver && <button disabled={publicMode} onClick={declareInnings} className="rounded-2xl bg-orange-500 text-white px-4 py-3 font-black">Declare</button>}{!inningsOver && !matchOver && <button disabled={publicMode} onClick={endMatch} className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-bold">End match</button>}</div></div><aside className="rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-200"><h3 className="font-black text-lg">This over</h3><div className="mt-3 flex flex-wrap gap-2">{currentInnings.currentOverEvents.length === 0 ? <span className="text-sm text-slate-500">New over</span> : currentInnings.currentOverEvents.map((e) => <span key={e.id} className={`inline-flex h-10 min-w-10 px-2 items-center justify-center rounded-full text-sm font-black ring-1 ${eventChipStyle(e)}`}>{scoreText(e)}</span>)}</div><div className="mt-5 space-y-3 text-sm"><p><b>Striker:</b> {currentInnings.striker}</p>{!isLastManNow ? <p><b>Non-striker:</b> {currentInnings.nonStriker}</p> : <p><b>Non-striker:</b> Last man standing</p>}<p><b>Bowler:</b> {currentInnings.bowler}</p><p><b>Current over:</b> {currentInnings.currentOverBalls}/{currentInnings.currentOverTarget}</p></div></aside></div>}{tab === "stats" && <div className="mt-5 space-y-4"><select className="w-full rounded-2xl border border-slate-200 p-3 bg-white" value={safeScorecardIndex} onChange={(e) => setSelectedScorecardInningsIndex(Number(e.target.value))}>{match.innings.map((inn, idx) => <option key={inn.id} value={idx}>Innings {idx + 1} · {match.teams[inn.battingTeam].name} {inn.runs}/{inn.wickets}</option>)}</select><div className="grid lg:grid-cols-2 gap-5"><StatsTable title={`${match.teams[scorecardInn.battingTeam].name} batting`} type="bat" data={scorecardInn.batStats} /><StatsTable title={`${match.teams[scorecardInn.bowlingTeam].name} bowling`} type="bowl" data={scorecardInn.bowlStats} /></div></div>}{tab === "timeline" && <div className="mt-5 space-y-2 max-h-[520px] overflow-auto pr-1">{currentInnings.timeline.map((e) => <div key={e.id} className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200 flex items-center justify-between gap-3"><div><p className="font-black">{e.ball} · {scoreText(e)} by {e.striker}</p><p className="text-sm text-slate-500">Bowler: {e.bowler}{e.wicketType ? ` · ${getWicketMeta(e.wicketType).label}${e.fielder ? ` by ${e.fielder}` : ""}` : ""}</p></div><span className={`inline-flex h-11 min-w-11 px-2 items-center justify-center rounded-full text-sm font-black ring-1 ${eventChipStyle(e)}`}>{scoreText(e)}</span></div>)}</div>}{tab === "summary" && <div className="mt-5 space-y-5">{matchOver && <div className="rounded-3xl bg-emerald-50 p-5 ring-1 ring-emerald-200 text-emerald-900"><p className="text-sm font-bold">Result</p><h3 className="text-2xl font-black mt-1">{resultText}</h3><label className="mt-4 block"><span className="text-sm font-bold">Man of the Match</span><select className="mt-1 w-full rounded-2xl border border-emerald-200 p-3 bg-white" value={manOfMatch} onChange={(e) => setManOfMatch(e.target.value)}><option value="">Choose Man of the Match</option>{allMatchPlayers.map((p) => <option key={p.id}>{p.name}</option>)}</select></label>{manOfMatch && <p className="mt-2 font-black">🏆 {manOfMatch}</p>}</div>}<div className="grid md:grid-cols-2 gap-4">{match.innings.map((inn, idx) => <div key={inn.id} className="rounded-3xl bg-slate-50 p-5 ring-1 ring-slate-200"><p className="text-sm font-bold text-slate-500">Innings {idx + 1}{inn.declared ? " · declared" : ""}</p><h3 className="text-2xl font-black mt-1">{match.teams[inn.battingTeam].name}</h3><p className="text-4xl font-black mt-3">{inn.runs}/{inn.wickets}</p><p className="text-slate-500 mt-1">{inningsOversText(inn)} overs · RR {rr(inn.runs, inn.balls)}</p></div>)}</div></div>}</div></section><aside className="space-y-5"><div className="rounded-[2rem] bg-slate-950 text-white p-5"><h2 className="text-xl font-black flex items-center gap-2"><BarChart3 /> Match Board</h2><div className="mt-4 space-y-3">{["a", "b"].map((id) => <div key={id} className="rounded-3xl bg-white/10 p-4"><div className="flex justify-between"><p className="font-bold">{match.teams[id].name}</p><p className="font-black">{teamTotal(match, id)}</p></div><p className="text-xs text-slate-400 mt-1">C: {match.teams[id].players[0]?.name || "—"} · VC: {match.teams[id].players[1]?.name || "—"}</p><p className="text-xs text-slate-400">Wickets {getWicketLimitForTeam(match, id)}{hasExtraWicket(match, id) ? " (extra)" : ""}</p></div>)}</div><div className="mt-4 rounded-3xl bg-white/10 p-4"><h3 className="font-black">Rules</h3><p className="text-sm text-slate-300">Format: {match.format === "test" ? "Test / double innings" : "Limited overs"}</p><p className="text-sm text-slate-300">Follow-on: {match.followOnEnforced ? "Enforced" : "Not enforced"}</p><p className="text-sm text-slate-300">Baby overs: {match.rules.babyOversAllowed ? `${match.rules.babyOversPerInnings} per innings` : "Off"}</p></div><button onClick={resetToSetup} className="mt-4 w-full rounded-2xl bg-white text-slate-950 px-4 py-3 font-black">New match setup</button></div></aside></main></div></div>;
+  return (
+    <div
+      className={`${darkMode ? "rcc-dark " : ""}min-h-screen bg-slate-100 text-slate-950 p-4 md:p-8`}
+    >
+      <style>
+        {darkMode
+          ? `.rcc-dark{background:#020617;color:#f8fafc}.rcc-dark .bg-white,.rcc-dark .bg-slate-50,.rcc-dark .bg-slate-100{background-color:#0f172a!important}.rcc-dark .text-slate-950,.rcc-dark .text-slate-700,.rcc-dark .text-slate-600{color:#f8fafc!important}.rcc-dark .text-slate-500{color:#cbd5e1!important}.rcc-dark .ring-slate-200,.rcc-dark .border-slate-200{border-color:#334155!important;--tw-ring-color:#334155!important}.rcc-dark select,.rcc-dark input{background:#020617!important;color:#f8fafc!important}`
+          : ""}
+      </style>
+      <div className="max-w-7xl mx-auto">
+        <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-5">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="rounded-full bg-slate-950 text-white px-3 py-1 font-semibold">
+                {match.name}
+              </span>
+              <span className="rounded-full bg-emerald-100 text-emerald-800 px-3 py-1 font-semibold">
+                {match.version}
+              </span>
+              <span className="rounded-full bg-emerald-100 text-emerald-800 px-3 py-1 font-semibold">
+                Innings {match.currentInningsIndex + 1}/{maxInnings}
+              </span>
+              {currentInnings.declared && (
+                <span className="rounded-full bg-orange-100 text-orange-800 px-3 py-1 font-semibold">
+                  Declared
+                </span>
+              )}
+              {match.followOnEnforced && (
+                <span className="rounded-full bg-purple-100 text-purple-800 px-3 py-1 font-semibold">
+                  Follow-on
+                </span>
+              )}
+              {publicMode && (
+                <span className="rounded-full bg-sky-100 text-sky-800 px-3 py-1 font-semibold">
+                  Read-only
+                </span>
+              )}
+            </div>
+            <h1 className="mt-3 text-3xl md:text-5xl font-black tracking-tight">
+              {battingTeam.name} vs {bowlingTeam.name}
+            </h1>
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={() => setDarkMode(!darkMode)}
+              className="rounded-2xl bg-white px-4 py-3 font-bold ring-1 ring-slate-200 flex items-center gap-2"
+            >
+              {darkMode ? <Sun size={17} /> : <Moon size={17} />}{" "}
+              {darkMode ? "Light" : "Dark"}
+            </button>
+            <button
+              onClick={() => setPublicMode(!publicMode)}
+              className="rounded-2xl bg-white px-4 py-3 font-bold ring-1 ring-slate-200 flex items-center gap-2"
+            >
+              {publicMode ? <Lock size={17} /> : <Eye size={17} />}{" "}
+              {publicMode ? "Scorer" : "Public"}
+            </button>
+            <button
+              onClick={shareLink}
+              className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-bold flex items-center gap-2"
+            >
+              <Share2 size={17} /> {copied ? "Copied" : "Share"}
+            </button>
+          </div>
+        </header>
+        {matchOver && (
+          <div className="mb-5 rounded-[2rem] bg-emerald-50 p-5 ring-1 ring-emerald-200 text-emerald-900">
+            <h2 className="text-2xl font-black flex items-center gap-2">
+              <Flag /> Result
+            </h2>
+            <p className="mt-1 text-lg font-bold">{resultText}</p>
+          </div>
+        )}
+        <main className="grid xl:grid-cols-[1fr_420px] gap-5">
+          <section className="space-y-5">
+            <div className="rounded-[2rem] bg-white p-5 md:p-7 shadow-sm ring-1 ring-slate-200">
+              <div className="grid md:grid-cols-[1fr_auto] gap-5 items-center">
+                <div>
+                  <p className="text-slate-500 font-semibold">Batting now</p>
+                  <div className="mt-2 flex flex-wrap items-end gap-3">
+                    <h2 className="text-6xl md:text-8xl font-black tracking-tighter">
+                      {currentInnings.runs}/{currentInnings.wickets}
+                    </h2>
+                    <div className="pb-2">
+                      <p className="text-2xl font-black">
+                        {inningsOversText(currentInnings)} overs
+                      </p>
+                      <p className="text-slate-500">
+                        CRR {rr(currentInnings.runs, currentInnings.balls)}
+                      </p>
+                    </div>
+                  </div>
+                  {target && (
+                    <p className="mt-3 text-lg font-bold">
+                      Target: {target} · Need{" "}
+                      {Math.max(target - currentInnings.runs, 0)} from{" "}
+                      {Number.isFinite(ballsLeft) ? ballsLeft : "∞"} balls · RRR{" "}
+                      {requiredRR(target, currentInnings.runs, ballsLeft)}
+                    </p>
+                  )}
+                </div>
+                <div className="rounded-3xl bg-slate-950 text-white p-5">
+                  <p className="text-slate-400 text-sm">Extras</p>
+                  <p className="text-xl font-black mt-1">
+                    {currentInnings.extras.wd +
+                      currentInnings.extras.nb +
+                      currentInnings.extras.b +
+                      currentInnings.extras.lb}
+                  </p>
+                  <p className="text-slate-400 text-sm">
+                    Wd {currentInnings.extras.wd}, Nb {currentInnings.extras.nb}
+                    , B {currentInnings.extras.b}, Lb {currentInnings.extras.lb}
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className="rounded-[2rem] bg-white p-5 shadow-sm ring-1 ring-slate-200">
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {[
+                  ["score", "Scoring"],
+                  ["stats", "Score Card"],
+                  ["timeline", "Ball Timeline"],
+                  ["summary", "Match Summary"],
+                ].map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => setTab(key)}
+                    className={`rounded-2xl px-4 py-3 font-bold whitespace-nowrap ${tab === key ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-700"}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {tab === "score" && (
+                <div className="mt-5 grid lg:grid-cols-[1fr_280px] gap-5">
+                  <div>
+                    <div
+                      className={`grid ${isLastManNow ? "sm:grid-cols-2" : "sm:grid-cols-3"} gap-3 mb-4`}
+                    >
+                      <label>
+                        <span className="text-xs font-bold text-slate-500 uppercase">
+                          Striker
+                        </span>
+                        <select
+                          disabled={publicMode || matchOver}
+                          className="mt-1 w-full rounded-2xl border border-slate-200 p-3 bg-white"
+                          value={currentInnings.striker}
+                          onChange={(e) => setRole("striker", e.target.value)}
+                        >
+                          {battingTeam.players.map((p) => (
+                            <option key={p.id}>{p.name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      {!isLastManNow && (
+                        <label>
+                          <span className="text-xs font-bold text-slate-500 uppercase">
+                            Non-striker
+                          </span>
+                          <select
+                            disabled={publicMode || matchOver}
+                            className="mt-1 w-full rounded-2xl border border-slate-200 p-3 bg-white"
+                            value={currentInnings.nonStriker}
+                            onChange={(e) =>
+                              setRole("nonStriker", e.target.value)
+                            }
+                          >
+                            {battingTeam.players.map((p) => (
+                              <option key={p.id}>{p.name}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <label>
+                        <span className="text-xs font-bold text-slate-500 uppercase">
+                          Bowler
+                        </span>
+                        <select
+                          disabled={publicMode || matchOver || !canChangeBowler}
+                          className="mt-1 w-full rounded-2xl border border-slate-200 p-3 bg-white"
+                          value={currentInnings.bowler}
+                          onChange={(e) => setRole("bowler", e.target.value)}
+                        >
+                          {bowlingTeam.players.map((p) => (
+                            <option
+                              key={p.id}
+                              disabled={isBowlerOptionDisabled(p.name)}
+                            >
+                              {p.name}
+                              {isBowlerOptionDisabled(p.name)
+                                ? " (not allowed)"
+                                : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    {babyDecisionPending && (
+                      <div className="mb-4 rounded-2xl bg-pink-50 p-4 text-pink-900 font-semibold ring-1 ring-pink-100">
+                        <p>Baby over has reached 3 legal balls.</p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            disabled={publicMode}
+                            onClick={endBabyOver}
+                            className="rounded-2xl bg-pink-600 text-white px-4 py-3 font-black"
+                          >
+                            Change bowler for remaining 3 balls
+                          </button>
+                          <button
+                            disabled={publicMode}
+                            onClick={makeBabyOverFull}
+                            className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-black"
+                          >
+                            Give full over to same bowler
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {inningsOver && !matchOver && (
+                      <div className="mb-4 rounded-2xl bg-amber-50 p-4 text-amber-900 font-semibold ring-1 ring-amber-100">
+                        <p>
+                          {currentInnings.declared
+                            ? "Innings declared."
+                            : "Innings complete."}
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {followOnAvailable && hasNextInnings && (
+                            <button
+                              disabled={publicMode}
+                              onClick={() =>
+                                startNextInnings({ followOn: true })
+                              }
+                              className="rounded-2xl bg-purple-600 text-white px-4 py-3 font-black"
+                            >
+                              Enforce follow-on
+                            </button>
+                          )}
+                          {hasNextInnings && (
+                            <button
+                              disabled={publicMode}
+                              onClick={() => startNextInnings()}
+                              className="rounded-2xl bg-emerald-600 text-white px-4 py-3 font-black"
+                            >
+                              Start next innings
+                            </button>
+                          )}
+                          <button
+                            disabled={publicMode}
+                            onClick={endMatch}
+                            className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-black"
+                          >
+                            End match
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-4 md:grid-cols-8 gap-3">
+                      {[0, 1, 2, 3, 4, 6].map((r) => (
+                        <button
+                          key={r}
+                          disabled={
+                            publicMode ||
+                            inningsOver ||
+                            matchOver ||
+                            babyDecisionPending
+                          }
+                          onClick={() => applyScore("run", r)}
+                          className={`aspect-square rounded-3xl text-white text-3xl font-black shadow disabled:opacity-35 ${r === 6 ? "bg-emerald-600" : r === 4 ? "bg-sky-600" : "bg-slate-950"}`}
+                        >
+                          {r === 0 ? "•" : r}
+                        </button>
+                      ))}
+                      <button
+                        disabled={
+                          publicMode ||
+                          inningsOver ||
+                          matchOver ||
+                          babyDecisionPending
+                        }
+                        onClick={() => setWicketPanelOpen(!wicketPanelOpen)}
+                        className="aspect-square rounded-3xl bg-rose-600 text-white text-3xl font-black"
+                      >
+                        W
+                      </button>
+                      <button
+                        disabled={
+                          publicMode ||
+                          inningsOver ||
+                          matchOver ||
+                          babyDecisionPending
+                        }
+                        onClick={() => applyScore("wd", 0)}
+                        className="aspect-square rounded-3xl bg-amber-400 text-slate-950 text-2xl font-black"
+                      >
+                        Wd
+                      </button>
+                    </div>
+                    {wicketPanelOpen && (
+                      <div className="mt-4 rounded-3xl bg-rose-50 p-4 ring-1 ring-rose-100">
+                        <h3 className="font-black mb-3 text-rose-900">
+                          Wicket details
+                        </h3>
+                        <div className="grid md:grid-cols-2 gap-3">
+                          <select
+                            className="rounded-2xl border border-rose-200 p-3 bg-white"
+                            value={wicketType}
+                            onChange={(e) => setWicketType(e.target.value)}
+                          >
+                            {wicketTypes
+                              .filter((w) => !w.requiresLbw || match.rules.lbw)
+                              .map((w) => (
+                                <option key={w.key} value={w.key}>
+                                  {w.label}
+                                </option>
+                              ))}
+                          </select>
+                          {getWicketMeta(wicketType).needsFielder && (
+                            <select
+                              className="rounded-2xl border border-rose-200 p-3 bg-white"
+                              value={wicketFielder}
+                              onChange={(e) => setWicketFielder(e.target.value)}
+                            >
+                              <option value="">Select fielder</option>
+                              {bowlingTeam.players
+                                .filter(
+                                  (p) =>
+                                    wicketType !== "caught" ||
+                                    p.name !== currentInnings.bowler,
+                                )
+                                .map((p) => (
+                                  <option key={p.id}>{p.name}</option>
+                                ))}
+                            </select>
+                          )}
+                        </div>
+                        <div className="mt-3 flex gap-2">
+                          <button
+                            onClick={submitWicket}
+                            className="rounded-2xl bg-rose-600 text-white px-4 py-3 font-black"
+                          >
+                            Add wicket
+                          </button>
+                          <button
+                            onClick={() => setWicketPanelOpen(false)}
+                            className="rounded-2xl bg-white px-4 py-3 font-black"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <ScoringExtras
+                      title="No ball + bat runs"
+                      buttons={[0, 1, 2, 3, 4, 6]}
+                      prefix="Nb"
+                      disabled={
+                        publicMode ||
+                        inningsOver ||
+                        matchOver ||
+                        babyDecisionPending
+                      }
+                      onClick={(r) => applyScore("nb", r)}
+                    />
+                    {match.rules.byesAllowed && (
+                      <ScoringExtras
+                        title="Byes"
+                        buttons={[1, 2, 3, 4, 6]}
+                        prefix="B"
+                        disabled={
+                          publicMode ||
+                          inningsOver ||
+                          matchOver ||
+                          babyDecisionPending
+                        }
+                        onClick={(r) => applyScore("bye", r)}
+                      />
+                    )}
+                    {match.rules.lbw && (
+                      <ScoringExtras
+                        title="Leg byes"
+                        buttons={[1, 2, 3, 4, 6]}
+                        prefix="Lb"
+                        disabled={
+                          publicMode ||
+                          inningsOver ||
+                          matchOver ||
+                          babyDecisionPending
+                        }
+                        onClick={(r) => applyScore("legBye", r)}
+                      />
+                    )}
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <button
+                        disabled={!history.length || publicMode}
+                        onClick={undo}
+                        className="rounded-2xl bg-slate-100 px-4 py-3 font-bold flex items-center gap-2"
+                      >
+                        <RotateCcw size={17} /> Undo
+                      </button>
+                      {canCallBabyOver && (
+                        <button
+                          disabled={publicMode}
+                          onClick={callBabyOver}
+                          className="rounded-2xl bg-pink-500 text-white px-4 py-3 font-black flex items-center gap-2"
+                        >
+                          <Baby size={17} /> Call baby over
+                        </button>
+                      )}
+                      {match.format === "test" &&
+                        !inningsOver &&
+                        !matchOver && (
+                          <button
+                            disabled={publicMode}
+                            onClick={declareInnings}
+                            className="rounded-2xl bg-orange-500 text-white px-4 py-3 font-black"
+                          >
+                            Declare
+                          </button>
+                        )}
+                      {!inningsOver && !matchOver && (
+                        <button
+                          disabled={publicMode}
+                          onClick={endMatch}
+                          className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-bold"
+                        >
+                          End match
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <aside className="rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-200">
+                    <h3 className="font-black text-lg">This over</h3>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {currentInnings.currentOverEvents.length === 0 ? (
+                        <span className="text-sm text-slate-500">New over</span>
+                      ) : (
+                        currentInnings.currentOverEvents.map((e) => (
+                          <span
+                            key={e.id}
+                            className={`inline-flex h-10 min-w-10 px-2 items-center justify-center rounded-full text-sm font-black ring-1 ${eventChipStyle(e)}`}
+                          >
+                            {scoreText(e)}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                    <div className="mt-5 space-y-3 text-sm">
+                      <p>
+                        <b>Striker:</b> {currentInnings.striker}
+                      </p>
+                      {!isLastManNow ? (
+                        <p>
+                          <b>Non-striker:</b> {currentInnings.nonStriker}
+                        </p>
+                      ) : (
+                        <p>
+                          <b>Non-striker:</b> Last man standing
+                        </p>
+                      )}
+                      <p>
+                        <b>Bowler:</b> {currentInnings.bowler}
+                      </p>
+                      <p>
+                        <b>Current over:</b> {currentInnings.currentOverBalls}/
+                        {currentInnings.currentOverTarget}
+                      </p>
+                    </div>
+                  </aside>
+                </div>
+              )}
+              {tab === "stats" && (
+                <div className="mt-5 space-y-4">
+                  <select
+                    className="w-full rounded-2xl border border-slate-200 p-3 bg-white"
+                    value={safeScorecardIndex}
+                    onChange={(e) =>
+                      setSelectedScorecardInningsIndex(Number(e.target.value))
+                    }
+                  >
+                    {match.innings.map((inn, idx) => (
+                      <option key={inn.id} value={idx}>
+                        Innings {idx + 1} · {match.teams[inn.battingTeam].name}{" "}
+                        {inn.runs}/{inn.wickets}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="grid lg:grid-cols-2 gap-5">
+                    <StatsTable
+                      title={`${match.teams[scorecardInn.battingTeam].name} batting`}
+                      type="bat"
+                      data={scorecardInn.batStats}
+                    />
+                    <StatsTable
+                      title={`${match.teams[scorecardInn.bowlingTeam].name} bowling`}
+                      type="bowl"
+                      data={scorecardInn.bowlStats}
+                    />
+                  </div>
+                </div>
+              )}
+              {tab === "timeline" && (
+                <div className="mt-5 space-y-2 max-h-[520px] overflow-auto pr-1">
+                  {currentInnings.timeline.map((e) => (
+                    <div
+                      key={e.id}
+                      className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200 flex items-center justify-between gap-3"
+                    >
+                      <div>
+                        <p className="font-black">
+                          {e.ball} · {scoreText(e)} by {e.striker}
+                        </p>
+                        <p className="text-sm text-slate-500">
+                          Bowler: {e.bowler}
+                          {e.wicketType
+                            ? ` · ${getWicketMeta(e.wicketType).label}${e.fielder ? ` by ${e.fielder}` : ""}`
+                            : ""}
+                        </p>
+                      </div>
+                      <span
+                        className={`inline-flex h-11 min-w-11 px-2 items-center justify-center rounded-full text-sm font-black ring-1 ${eventChipStyle(e)}`}
+                      >
+                        {scoreText(e)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {tab === "summary" && (
+                <div className="mt-5 space-y-5">
+                  {matchOver && (
+                    <div className="rounded-3xl bg-emerald-50 p-5 ring-1 ring-emerald-200 text-emerald-900">
+                      <p className="text-sm font-bold">Result</p>
+                      <h3 className="text-2xl font-black mt-1">{resultText}</h3>
+                      <label className="mt-4 block">
+                        <span className="text-sm font-bold">
+                          Man of the Match
+                        </span>
+                        <select
+                          className="mt-1 w-full rounded-2xl border border-emerald-200 p-3 bg-white"
+                          value={manOfMatch}
+                          onChange={(e) => setManOfMatch(e.target.value)}
+                        >
+                          <option value="">Choose Man of the Match</option>
+                          {allMatchPlayers.map((p) => (
+                            <option key={p.id}>{p.name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      {manOfMatch && (
+                        <p className="mt-2 font-black">🏆 {manOfMatch}</p>
+                      )}
+                    </div>
+                  )}
+                  <div className="grid md:grid-cols-2 gap-4">
+                    {match.innings.map((inn, idx) => (
+                      <div
+                        key={inn.id}
+                        className="rounded-3xl bg-slate-50 p-5 ring-1 ring-slate-200"
+                      >
+                        <p className="text-sm font-bold text-slate-500">
+                          Innings {idx + 1}
+                          {inn.declared ? " · declared" : ""}
+                        </p>
+                        <h3 className="text-2xl font-black mt-1">
+                          {match.teams[inn.battingTeam].name}
+                        </h3>
+                        <p className="text-4xl font-black mt-3">
+                          {inn.runs}/{inn.wickets}
+                        </p>
+                        <p className="text-slate-500 mt-1">
+                          {inningsOversText(inn)} overs · RR{" "}
+                          {rr(inn.runs, inn.balls)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+          <aside className="space-y-5">
+            <div className="rounded-[2rem] bg-slate-950 text-white p-5">
+              <h2 className="text-xl font-black flex items-center gap-2">
+                <BarChart3 /> Match Board
+              </h2>
+              <div className="mt-4 space-y-3">
+                {["a", "b"].map((id) => (
+                  <div key={id} className="rounded-3xl bg-white/10 p-4">
+                    <div className="flex justify-between">
+                      <p className="font-bold">{match.teams[id].name}</p>
+                      <p className="font-black">{teamTotal(match, id)}</p>
+                    </div>
+                    <p className="text-xs text-slate-400 mt-1">
+                      C: {match.teams[id].players[0]?.name || "—"} · VC:{" "}
+                      {match.teams[id].players[1]?.name || "—"}
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      Wickets {getWicketLimitForTeam(match, id)}
+                      {hasExtraWicket(match, id) ? " (extra)" : ""}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4 rounded-3xl bg-white/10 p-4">
+                <h3 className="font-black">Rules</h3>
+                <p className="text-sm text-slate-300">
+                  Format:{" "}
+                  {match.format === "test"
+                    ? "Test / double innings"
+                    : "Limited overs"}
+                </p>
+                <p className="text-sm text-slate-300">
+                  Follow-on:{" "}
+                  {match.followOnEnforced ? "Enforced" : "Not enforced"}
+                </p>
+                <p className="text-sm text-slate-300">
+                  Baby overs:{" "}
+                  {match.rules.babyOversAllowed
+                    ? `${match.rules.babyOversPerInnings} per innings`
+                    : "Off"}
+                </p>
+              </div>
+              <button
+                onClick={resetToSetup}
+                className="mt-4 w-full rounded-2xl bg-white text-slate-950 px-4 py-3 font-black"
+              >
+                New match setup
+              </button>
+            </div>
+          </aside>
+        </main>
+      </div>
+    </div>
+  );
 }
