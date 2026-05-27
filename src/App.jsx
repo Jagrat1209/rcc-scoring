@@ -27,19 +27,21 @@ const APP_NAME = "RCC Scoring";
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 const starterPlayers = [
-  "Jagrat",
-  "Nabhya",
-  "Aaditya",
-  "Palaksh",
-  "Ridhiman",
+  "JJ",
+  "Nabs",
+  "Taya",
+  "Palli",
+  "Ridhi",
   "Nishkarsh",
   "Arjun",
   "Shaunak",
-  "Tanmay",
-  "Kaushal",
-  "Manthan",
-  "Anay",
-  "Ayush",
+  "Timmy",
+  "Kush",
+  "Manty",
+  "Chunkey",
+  "Lonkar",
+  "Goel",
+  "Siddhu"
 ];
 
 const wicketTypes = [
@@ -1088,10 +1090,140 @@ useEffect(() => {
     setTimeout(() => setCopied(false), 1600);
   }
 
+  function getPlayerPerformanceMap() {
+    if (!match) return [];
+
+    const map = new Map();
+
+    function ensurePlayer(name) {
+      if (!name) return null;
+      if (!map.has(name)) {
+        map.set(name, {
+          name,
+          runs: 0,
+          balls: 0,
+          notOut: false,
+          fours: 0,
+          sixes: 0,
+          bowlBalls: 0,
+          bowlRuns: 0,
+          wickets: 0,
+          wides: 0,
+          noBalls: 0,
+          fielding: 0,
+          score: 0,
+        });
+      }
+      return map.get(name);
+    }
+
+    match.innings.forEach((inn) => {
+      Object.entries(inn.batStats || {}).forEach(([name, stat]) => {
+        const player = ensurePlayer(name);
+        if (!player) return;
+        player.runs += stat.runs || 0;
+        player.balls += stat.balls || 0;
+        player.fours += stat.fours || 0;
+        player.sixes += stat.sixes || 0;
+        if (!stat.out && stat.balls > 0) player.notOut = true;
+      });
+
+      Object.entries(inn.bowlStats || {}).forEach(([name, stat]) => {
+        const player = ensurePlayer(name);
+        if (!player) return;
+        player.bowlBalls += stat.balls || 0;
+        player.bowlRuns += stat.runs || 0;
+        player.wickets += stat.wickets || 0;
+        player.wides += stat.wides || 0;
+        player.noBalls += stat.noBalls || 0;
+      });
+
+      (inn.timeline || []).forEach((event) => {
+        if (event.fielder) {
+          const player = ensurePlayer(event.fielder);
+          if (player) player.fielding += 1;
+        }
+      });
+    });
+
+    return [...map.values()].map((player) => {
+      const economy = player.bowlBalls
+        ? (player.bowlRuns / (player.bowlBalls / 6))
+        : null;
+      const battingBonus = player.runs >= 50 ? 12 : player.runs >= 30 ? 6 : 0;
+      const strikeBonus =
+        player.balls >= 6 && player.runs >= 15
+          ? Math.min(Math.max((player.runs / player.balls) * 20 - 18, 0), 10)
+          : 0;
+      const bowlingBonus = player.wickets >= 3 ? 12 : player.wickets >= 2 ? 7 : 0;
+      const economyBonus =
+        economy !== null && player.bowlBalls >= 6
+          ? Math.max(0, Math.min(10, 10 - economy))
+          : 0;
+
+      return {
+        ...player,
+        score:
+          player.runs +
+          player.wickets * 25 +
+          player.fielding * 8 +
+          battingBonus +
+          strikeBonus +
+          bowlingBonus +
+          economyBonus,
+      };
+    });
+  }
+
+  function getTopPerformers(limit = 3) {
+    return getPlayerPerformanceMap()
+      .filter(
+        (player) =>
+          player.runs > 0 ||
+          player.balls > 0 ||
+          player.wickets > 0 ||
+          player.bowlBalls > 0 ||
+          player.fielding > 0,
+      )
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit);
+  }
+
+  function battingSummary(player) {
+    if (!player || player.balls === 0) return "";
+    return `${player.runs}${player.notOut ? "*" : ""} (${player.balls})`;
+  }
+
+  function bowlingSummary(player) {
+    if (!player || player.bowlBalls === 0) return "";
+    return `${player.wickets}/${player.bowlRuns} in ${ballsToOvers(player.bowlBalls)} ov`;
+  }
+
+  function playerPerformanceLine(player) {
+    const parts = [];
+    const batting = battingSummary(player);
+    const bowling = bowlingSummary(player);
+
+    if (batting) parts.push(`batting ${batting}`);
+    if (bowling) parts.push(`bowling ${bowling}`);
+    if (player.fielding) {
+      parts.push(`${player.fielding} fielding dismissal${player.fielding === 1 ? "" : "s"}`);
+    }
+
+    return parts.length ? parts.join(", ") : "good all-round contribution";
+  }
+
+  function getAutoManOfMatch() {
+    return getTopPerformers(1)[0] || null;
+  }
+
   function buildMatchSummaryText() {
     if (!match) return "No match started.";
 
     const lines = [];
+    const topPerformers = getTopPerformers(3);
+    const bestPerformer = topPerformers[0];
+
     lines.push(`🏏 ${match.name || "RCC Match"}`);
     lines.push("");
 
@@ -1114,8 +1246,21 @@ useEffect(() => {
       );
     }
 
-    if (manOfMatch) {
-      lines.push(`Man of the Match: ${manOfMatch}`);
+    if (topPerformers.length) {
+      lines.push("");
+      lines.push("Top performers:");
+      topPerformers.forEach((player, index) => {
+        lines.push(
+          `${index + 1}. ${player.name} - ${playerPerformanceLine(player)}`,
+        );
+      });
+    }
+
+    if (bestPerformer) {
+      lines.push("");
+      lines.push(
+        `🏆 Man of the Match: ${bestPerformer.name} (${playerPerformanceLine(bestPerformer)})`,
+      );
     }
 
     lines.push("");
@@ -2080,23 +2225,16 @@ useEffect(() => {
                     <div className="rounded-3xl bg-emerald-50 p-5 ring-1 ring-emerald-200 text-emerald-900">
                       <p className="text-sm font-bold">Result</p>
                       <h3 className="text-2xl font-black mt-1">{resultText}</h3>
-                      <label className="mt-4 block">
-                        <span className="text-sm font-bold">
-                          Man of the Match
-                        </span>
-                        <select
-                          className="mt-1 w-full rounded-2xl border border-emerald-200 p-3 bg-white"
-                          value={manOfMatch}
-                          onChange={(e) => setManOfMatch(e.target.value)}
-                        >
-                          <option value="">Choose Man of the Match</option>
-                          {allMatchPlayers.map((p) => (
-                            <option key={p.id}>{p.name}</option>
-                          ))}
-                        </select>
-                      </label>
-                      {manOfMatch && (
-                        <p className="mt-2 font-black">🏆 {manOfMatch}</p>
+                      {getAutoManOfMatch() && (
+                        <div className="mt-4 rounded-2xl bg-white/70 p-4 ring-1 ring-emerald-200">
+                          <p className="text-sm font-bold">Auto Man of the Match</p>
+                          <p className="mt-1 text-xl font-black">
+                            🏆 {getAutoManOfMatch().name}
+                          </p>
+                          <p className="mt-1 text-sm font-semibold">
+                            {playerPerformanceLine(getAutoManOfMatch())}
+                          </p>
+                        </div>
                       )}
                     </div>
                   )}
