@@ -21,9 +21,8 @@ import {
   Baby,
   Flag,
 } from "lucide-react";
-import { supabase } from "./supabaseClient";
-
 const APP_VERSION = "v1.9";
+const ENABLE_AUTH = false;
 const APP_NAME = "RCC Scoring";
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -516,22 +515,39 @@ export default function ModernCricketScoringApp() {
   const [authLoading, setAuthLoading] = useState(true);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
+    if (!ENABLE_AUTH) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let subscription;
+
+    async function loadAuth() {
+      const { supabase } = await import("./supabaseClient");
+
+      const { data } = await supabase.auth.getSession();
       setSession(data.session);
       setAuthLoading(false);
-    });
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      setAuthLoading(false);
-    });
+      const authListener = supabase.auth.onAuthStateChange((_event, session) => {
+        setSession(session);
+        setAuthLoading(false);
+      });
 
-    return () => subscription.unsubscribe();
+      subscription = authListener.data.subscription;
+    }
+
+    loadAuth();
+
+    return () => {
+      if (subscription) subscription.unsubscribe();
+    };
   }, []);
 
   async function signInWithGoogle() {
+    if (!ENABLE_AUTH) return;
+    const { supabase } = await import("./supabaseClient");
+
     await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
@@ -541,6 +557,8 @@ export default function ModernCricketScoringApp() {
   }
 
   async function signOut() {
+    if (!ENABLE_AUTH) return;
+    const { supabase } = await import("./supabaseClient");
     await supabase.auth.signOut();
   }
   const [publicMode, setPublicMode] = useState(queryMode === "public");
@@ -1022,7 +1040,7 @@ export default function ModernCricketScoringApp() {
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   }
-  if (authLoading) {
+  if (ENABLE_AUTH && authLoading) {
     return (
       <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
         <div className="rounded-3xl bg-white/10 p-6 ring-1 ring-white/15">
@@ -1032,7 +1050,7 @@ export default function ModernCricketScoringApp() {
     );
   }
 
-  if (!session && queryMode !== "public") {
+  if (ENABLE_AUTH && !session && queryMode !== "public") {
     return (
       <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
         <div className="max-w-md w-full rounded-3xl bg-white/10 p-6 ring-1 ring-white/15 shadow-2xl">
