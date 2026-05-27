@@ -22,7 +22,7 @@ import {
   Flag,
 } from "lucide-react";
 const APP_VERSION = "v1.9";
-const ENABLE_AUTH = false;
+const ENABLE_AUTH = import.meta.env.VITE_ENABLE_AUTH === "true";
 const APP_NAME = "RCC Scoring";
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -597,6 +597,40 @@ export default function ModernCricketScoringApp() {
   });
   const [match, setMatch] = useState(null);
   const [history, setHistory] = useState([]);
+  const STORAGE_KEY = "rcc-scoring-current-match-v1";
+  useEffect(() => {
+  const saved = localStorage.getItem(STORAGE_KEY);
+  if (!saved) return;
+
+  try {
+    const parsed = JSON.parse(saved);
+    if (parsed?.match) {
+      setMatch(parsed.match);
+      setScreen(parsed.screen || "match");
+      setTab(parsed.tab || "score");
+      setSelectedScorecardInningsIndex(parsed.selectedScorecardInningsIndex || 0);
+      setManOfMatch(parsed.manOfMatch || "");
+    }
+  } catch (error) {
+    console.error("Could not load saved RCC match", error);
+  }
+}, []);
+
+useEffect(() => {
+  if (!match) return;
+
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({
+      match,
+      screen,
+      tab,
+      selectedScorecardInningsIndex,
+      manOfMatch,
+      savedAt: new Date().toISOString(),
+    }),
+  );
+}, [match, screen, tab, selectedScorecardInningsIndex, manOfMatch]);
 
   const currentInnings = match?.innings[match.currentInningsIndex];
   const battingTeam = currentInnings
@@ -685,6 +719,18 @@ export default function ModernCricketScoringApp() {
     }));
     setNewPlayer("");
   }
+  function clearSavedMatch() {
+  localStorage.removeItem(STORAGE_KEY);
+  setMatch(null);
+  setHistory([]);
+  setCopied(false);
+  setPublicMode(false);
+  setTab("score");
+  setWicketPanelOpen(false);
+  setSelectedScorecardInningsIndex(0);
+  setManOfMatch("");
+  setScreen("setup");
+}
   function resetToSetup() {
     setMatch(null);
     setHistory([]);
@@ -2070,6 +2116,12 @@ export default function ModernCricketScoringApp() {
                 onClick={resetToSetup}
                 className="mt-4 w-full rounded-2xl bg-white text-slate-950 px-4 py-3 font-black"
               >
+                <button
+  onClick={clearSavedMatch}
+  className="mt-4 w-full rounded-2xl bg-rose-500 text-white px-4 py-3 font-black"
+>
+  Clear saved match
+</button>
                 New match setup
               </button>
             </div>
