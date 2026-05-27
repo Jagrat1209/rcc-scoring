@@ -720,17 +720,18 @@ useEffect(() => {
     setNewPlayer("");
   }
   function clearSavedMatch() {
-  localStorage.removeItem(STORAGE_KEY);
-  setMatch(null);
-  setHistory([]);
-  setCopied(false);
-  setPublicMode(false);
-  setTab("score");
-  setWicketPanelOpen(false);
-  setSelectedScorecardInningsIndex(0);
-  setManOfMatch("");
-  setScreen("setup");
-}
+    localStorage.removeItem(STORAGE_KEY);
+    setMatch(null);
+    setHistory([]);
+    setCopied(false);
+    setPublicMode(false);
+    setTab("score");
+    setWicketPanelOpen(false);
+    setSelectedScorecardInningsIndex(0);
+    setManOfMatch("");
+    setScreen("setup");
+  }
+
   function resetToSetup() {
     setMatch(null);
     setHistory([]);
@@ -1086,6 +1087,55 @@ useEffect(() => {
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   }
+
+  function buildMatchSummaryText() {
+    if (!match) return "No match started.";
+
+    const lines = [];
+    lines.push(`🏏 ${match.name || "RCC Match"}`);
+    lines.push("");
+
+    match.innings.forEach((inn, index) => {
+      const teamName = match.teams[inn.battingTeam]?.name || "Team";
+      const declaredText = inn.declared ? " declared" : "";
+      lines.push(
+        `Innings ${index + 1}: ${teamName} ${inn.runs}/${inn.wickets}${declaredText} in ${inningsOversText(inn)} overs`,
+      );
+    });
+
+    lines.push("");
+
+    if (match.status === "completed") {
+      lines.push(`Result: ${match.result || getMatchResult(match)}`);
+    } else if (currentInnings) {
+      const teamName = match.teams[currentInnings.battingTeam]?.name || "Team";
+      lines.push(
+        `Live: ${teamName} ${currentInnings.runs}/${currentInnings.wickets} in ${inningsOversText(currentInnings)} overs`,
+      );
+    }
+
+    if (manOfMatch) {
+      lines.push(`Man of the Match: ${manOfMatch}`);
+    }
+
+    lines.push("");
+    lines.push("Scored on RCC Scoring");
+
+    return lines.join("\n");
+  }
+
+  async function copyMatchSummary() {
+    const text = buildMatchSummaryText();
+
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      alert(text);
+    }
+  }
+
   if (ENABLE_AUTH && authLoading) {
     return (
       <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
@@ -2019,6 +2069,13 @@ useEffect(() => {
               )}
               {tab === "summary" && (
                 <div className="mt-5 space-y-5">
+                  <button
+                    onClick={copyMatchSummary}
+                    className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-black"
+                  >
+                    {copied ? "Copied summary" : "Copy match summary"}
+                  </button>
+
                   {matchOver && (
                     <div className="rounded-3xl bg-emerald-50 p-5 ring-1 ring-emerald-200 text-emerald-900">
                       <p className="text-sm font-bold">Result</p>
@@ -2113,15 +2170,15 @@ useEffect(() => {
                 </p>
               </div>
               <button
-                onClick={resetToSetup}
-                className="mt-4 w-full rounded-2xl bg-white text-slate-950 px-4 py-3 font-black"
+                onClick={clearSavedMatch}
+                className="mt-4 w-full rounded-2xl bg-rose-500 text-white px-4 py-3 font-black"
               >
-                <button
-  onClick={clearSavedMatch}
-  className="mt-4 w-full rounded-2xl bg-rose-500 text-white px-4 py-3 font-black"
->
-  Clear saved match
-</button>
+                Clear saved match
+              </button>
+              <button
+                onClick={resetToSetup}
+                className="mt-3 w-full rounded-2xl bg-white text-slate-950 px-4 py-3 font-black"
+              >
                 New match setup
               </button>
             </div>
