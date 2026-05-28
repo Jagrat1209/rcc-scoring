@@ -1551,7 +1551,7 @@ export default function ModernCricketScoringApp() {
       </div>
     );
   }
-  const setupRoot = "rcc-dark min-h-screen w-full overflow-x-hidden bg-[#121212] text-[#F5F5F5] p-4 md:p-8";
+  const setupRoot = "rcc-dark min-h-screen min-w-[720px] bg-[#121212] text-[#F5F5F5] p-4 md:p-8";
   const setupPanel = "rounded-3xl bg-[#1E1E1E] ring-1 ring-[#2F3338] backdrop-blur p-5 shadow-2xl";
   const setupMuted = "text-[#A3A3A3]";
 
@@ -2011,7 +2011,7 @@ export default function ModernCricketScoringApp() {
 
   return (
     <div
-      className="rcc-dark min-h-screen w-full overflow-x-hidden bg-[#121212] text-[#F5F5F5] p-4 md:p-8"
+      className="rcc-dark min-h-screen min-w-[720px] bg-[#121212] text-[#F5F5F5] p-4 md:p-8"
     >
       <style>{`
         html, body, #root {
@@ -2020,7 +2020,7 @@ export default function ModernCricketScoringApp() {
           min-height: 100%;
           width: 100%;
           margin: 0;
-          overflow-x: hidden;
+          overflow-x: auto;
         }
         * {
           box-sizing: border-box;
