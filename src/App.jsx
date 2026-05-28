@@ -21,7 +21,7 @@ import {
   Baby,
   Flag,
 } from "lucide-react";
-const APP_VERSION = "v1.9";
+const APP_VERSION = "v2.1";
 const ENABLE_AUTH = import.meta.env.VITE_ENABLE_AUTH === "true";
 const APP_NAME = "RCC Scoring";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -41,7 +41,7 @@ const starterPlayers = [
   "Chunkey",
   "Lonkar",
   "Goel",
-  "Siddhu"
+  "Siddhu",
 ];
 
 const wicketTypes = [
@@ -265,11 +265,11 @@ function makeInnings({ battingTeam, bowlingTeam, oversLimit, teams }) {
     bowlStats: emptyBowlStats(teams[bowlingTeam].players),
     dismissedOrder: [],
     extraWicketUsed: false,
-    striker: teams[battingTeam].players[0]?.name || "",
-    nonStriker: teams[battingTeam].players[1]?.name || "",
-    nextBatterIndex: 2,
-    bowler: teams[bowlingTeam].players[0]?.name || "",
-    bowlerIndex: 0,
+    striker: "",
+    nonStriker: "",
+    nextBatterIndex: 0,
+    bowler: "",
+    bowlerIndex: -1,
     lastCompletedOverBowler: "",
   };
 }
@@ -278,16 +278,18 @@ function scoreText(e) {
   if (e.type === "nb") return e.runs ? `Nb+${e.runs}` : "Nb";
   if (e.type === "bye") return `B+${e.runs}`;
   if (e.type === "legBye") return `Lb+${e.runs}`;
+  if (e.type === "runout") return `${e.runs || 0}+RO`;
   if (e.type === "wicket") return "W";
   return e.runs === 0 ? "•" : String(e.runs);
 }
 function eventChipStyle(e) {
-  if (e.type === "wicket") return "bg-rose-100 text-rose-700 ring-rose-200";
+  if (["wicket", "runout"].includes(e.type))
+    return "bg-red-50 text-red-700 ring-red-200";
   if (["wd", "nb", "bye", "legBye"].includes(e.type))
-    return "bg-amber-100 text-amber-800 ring-amber-200";
-  if (e.runs === 6) return "bg-emerald-100 text-emerald-800 ring-emerald-200";
-  if (e.runs === 4) return "bg-sky-100 text-sky-800 ring-sky-200";
-  return "bg-slate-100 text-slate-700 ring-slate-200";
+    return "bg-white text-green-900 ring-green-100";
+  if (e.runs === 6) return "bg-blue-950 text-white ring-blue-900";
+  if (e.runs === 4) return "bg-sky-100 text-sky-900 ring-sky-200";
+  return "bg-white text-green-900 ring-green-100";
 }
 function movePlayerBetweenLists(lists, playerId, targetList) {
   const next = structuredClone(lists);
@@ -318,14 +320,14 @@ function PlayerCard({ player, from, onMove, roleLabel = "" }) {
     <div
       draggable
       onDragStart={(e) => e.dataTransfer.setData("playerId", player.id)}
-      className="rounded-2xl bg-slate-950/70 px-3 py-3 text-white ring-1 ring-white/10 shadow-sm"
+      className="rounded-2xl bg-green-950/70 px-3 py-3 text-white ring-1 ring-white/10 shadow-sm"
     >
       <div className="flex items-center gap-2 min-w-0">
-        <GripVertical size={16} className="text-slate-400" />
+        <GripVertical size={16} className="text-green-200" />
         <span className="font-bold truncate">{player.name}</span>
         {roleLabel && (
           <span
-            className={`rounded-full px-2 py-0.5 text-[10px] font-black ${roleLabel === "C" ? "bg-amber-300" : "bg-sky-300"} text-slate-950`}
+            className={`rounded-full px-2 py-0.5 text-[10px] font-black ${roleLabel === "C" ? "bg-green-100" : "bg-sky-300"} text-green-950`}
           >
             {roleLabel}
           </span>
@@ -336,7 +338,7 @@ function PlayerCard({ player, from, onMove, roleLabel = "" }) {
           type="button"
           disabled={from === "a"}
           onClick={() => onMove(player.id, "a")}
-          className="rounded-xl bg-emerald-500 px-2 py-2 text-xs font-black text-slate-950 disabled:opacity-30"
+          className="rounded-xl bg-green-900 px-2 py-2 text-xs font-black text-green-950 disabled:opacity-30"
         >
           Team A
         </button>
@@ -344,7 +346,7 @@ function PlayerCard({ player, from, onMove, roleLabel = "" }) {
           type="button"
           disabled={from === "b"}
           onClick={() => onMove(player.id, "b")}
-          className="rounded-xl bg-amber-400 px-2 py-2 text-xs font-black text-slate-950 disabled:opacity-30"
+          className="rounded-xl bg-white px-2 py-2 text-xs font-black text-green-950 ring-1 ring-green-200 disabled:opacity-30"
         >
           Team B
         </button>
@@ -388,7 +390,7 @@ function TeamDrop({ name, setName, subtitle, players, teamKey, onMove }) {
       className="rounded-3xl bg-white/10 ring-1 ring-white/15 p-4 min-h-72"
     >
       <input
-        className="w-full rounded-2xl bg-slate-950/70 border border-white/10 p-2 text-xl font-black outline-none"
+        className="w-full rounded-2xl bg-green-950/70 border border-white/10 p-2 text-xl font-black outline-none"
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
@@ -398,7 +400,7 @@ function TeamDrop({ name, setName, subtitle, players, teamKey, onMove }) {
       </p>
       <div className="mt-4 space-y-2">
         {players.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-white/20 p-5 text-center text-slate-400 text-sm">
+          <div className="rounded-2xl border border-dashed border-white/20 p-5 text-center text-green-200 text-sm">
             Drag players here
           </div>
         ) : (
@@ -418,7 +420,7 @@ function TeamDrop({ name, setName, subtitle, players, teamKey, onMove }) {
 }
 function ScoringExtras({ title, buttons, prefix, disabled, onClick }) {
   return (
-    <div className="mt-4 rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-200">
+    <div className="mt-4 rounded-3xl bg-white p-4 ring-1 ring-green-100">
       <h3 className="font-black mb-3">{title}</h3>
       <div className="grid grid-cols-3 md:grid-cols-6 gap-2">
         {buttons.map((r) => (
@@ -426,7 +428,7 @@ function ScoringExtras({ title, buttons, prefix, disabled, onClick }) {
             key={r}
             disabled={disabled}
             onClick={() => onClick(r)}
-            className="rounded-2xl bg-amber-400 text-slate-950 px-3 py-3 font-black hover:bg-amber-300 disabled:opacity-35"
+            className="rounded-2xl bg-white text-green-950 px-3 py-3 font-black ring-1 ring-green-200 hover:bg-green-50 disabled:opacity-35"
           >
             {prefix === "Nb" ? (r ? `Nb+${r}` : "Nb") : `${prefix}+${r}`}
           </button>
@@ -438,12 +440,12 @@ function ScoringExtras({ title, buttons, prefix, disabled, onClick }) {
 function StatsTable({ title, type, data }) {
   const rows = Object.entries(data || {});
   return (
-    <div className="rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-200 overflow-auto">
+    <div className="rounded-3xl bg-white p-4 ring-1 ring-green-100 overflow-auto">
       <h3 className="font-black text-lg mb-3">{title}</h3>
       <table className="w-full text-sm">
         <thead>
           {type === "bat" ? (
-            <tr className="text-left text-slate-500 border-b border-slate-200">
+            <tr className="text-left text-green-700 border-b border-green-100">
               <th className="py-2">Batter</th>
               <th>How out</th>
               <th>R</th>
@@ -453,7 +455,7 @@ function StatsTable({ title, type, data }) {
               <th>SR</th>
             </tr>
           ) : (
-            <tr className="text-left text-slate-500 border-b border-slate-200">
+            <tr className="text-left text-green-700 border-b border-green-100">
               <th className="py-2">Bowler</th>
               <th>O</th>
               <th>R</th>
@@ -468,14 +470,14 @@ function StatsTable({ title, type, data }) {
             type === "bat" ? (
               <tr
                 key={name}
-                className="border-b border-slate-200/70 last:border-none"
+                className="border-b border-green-100/70 last:border-none"
               >
                 <td className="py-2 font-bold">
                   {name}
                   {s.extra ? " (extra)" : ""}
                   {s.out ? "" : "*"}
                 </td>
-                <td className="pr-3 text-slate-600">
+                <td className="pr-3 text-green-800">
                   {s.out
                     ? s.dismissal || "out"
                     : s.extra
@@ -491,7 +493,7 @@ function StatsTable({ title, type, data }) {
             ) : (
               <tr
                 key={name}
-                className="border-b border-slate-200/70 last:border-none"
+                className="border-b border-green-100/70 last:border-none"
               >
                 <td className="py-2 font-bold">{name}</td>
                 <td>{ballsToOvers(s.balls)}</td>
@@ -531,10 +533,12 @@ export default function ModernCricketScoringApp() {
       setSession(data.session);
       setAuthLoading(false);
 
-      const authListener = supabase.auth.onAuthStateChange((_event, session) => {
-        setSession(session);
-        setAuthLoading(false);
-      });
+      const authListener = supabase.auth.onAuthStateChange(
+        (_event, session) => {
+          setSession(session);
+          setAuthLoading(false);
+        },
+      );
 
       subscription = authListener.data.subscription;
     }
@@ -573,6 +577,13 @@ export default function ModernCricketScoringApp() {
   const [wicketPanelOpen, setWicketPanelOpen] = useState(false);
   const [wicketType, setWicketType] = useState("bowled");
   const [wicketFielder, setWicketFielder] = useState("");
+  const [wicketOutBatter, setWicketOutBatter] = useState("striker");
+  const [wicketNextBatter, setWicketNextBatter] = useState("");
+  const [inningsSetupForm, setInningsSetupForm] = useState({
+    striker: "",
+    nonStriker: "",
+    bowler: "",
+  });
   const [selectedScorecardInningsIndex, setSelectedScorecardInningsIndex] =
     useState(0);
   const [manOfMatch, setManOfMatch] = useState("");
@@ -601,38 +612,40 @@ export default function ModernCricketScoringApp() {
   const [history, setHistory] = useState([]);
   const STORAGE_KEY = "rcc-scoring-current-match-v1";
   useEffect(() => {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (!saved) return;
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (!saved) return;
 
-  try {
-    const parsed = JSON.parse(saved);
-    if (parsed?.match) {
-      setMatch(parsed.match);
-      setScreen(parsed.screen || "match");
-      setTab(parsed.tab || "score");
-      setSelectedScorecardInningsIndex(parsed.selectedScorecardInningsIndex || 0);
-      setManOfMatch(parsed.manOfMatch || "");
+    try {
+      const parsed = JSON.parse(saved);
+      if (parsed?.match) {
+        setMatch(parsed.match);
+        setScreen(parsed.screen || "match");
+        setTab(parsed.tab || "score");
+        setSelectedScorecardInningsIndex(
+          parsed.selectedScorecardInningsIndex || 0,
+        );
+        setManOfMatch(parsed.manOfMatch || "");
+      }
+    } catch (error) {
+      console.error("Could not load saved RCC match", error);
     }
-  } catch (error) {
-    console.error("Could not load saved RCC match", error);
-  }
-}, []);
+  }, []);
 
-useEffect(() => {
-  if (!match) return;
+  useEffect(() => {
+    if (!match) return;
 
-  localStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify({
-      match,
-      screen,
-      tab,
-      selectedScorecardInningsIndex,
-      manOfMatch,
-      savedAt: new Date().toISOString(),
-    }),
-  );
-}, [match, screen, tab, selectedScorecardInningsIndex, manOfMatch]);
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        match,
+        screen,
+        tab,
+        selectedScorecardInningsIndex,
+        manOfMatch,
+        savedAt: new Date().toISOString(),
+      }),
+    );
+  }, [match, screen, tab, selectedScorecardInningsIndex, manOfMatch]);
 
   const currentInnings = match?.innings[match.currentInningsIndex];
   const battingTeam = currentInnings
@@ -707,6 +720,130 @@ useEffect(() => {
     !matchOver,
   );
 
+  function getBenchBatters(inn = currentInnings) {
+    if (!match || !inn) return [];
+    const active = [inn.striker, inn.nonStriker].filter(Boolean);
+    return match.teams[inn.battingTeam].players.filter((p) => {
+      const stat = inn.batStats?.[p.name];
+      return !active.includes(p.name) && !stat?.out;
+    });
+  }
+
+  function activeBatterCard(name, label) {
+    const stat = currentInnings?.batStats?.[name];
+    return {
+      name: name || "—",
+      label,
+      line: stat
+        ? `${stat.runs}${stat.out ? "" : "*"} (${stat.balls})`
+        : "0* (0)",
+    };
+  }
+
+  function prepareInningsSetupForm(nextMatch) {
+    const inn = nextMatch.innings[nextMatch.currentInningsIndex];
+    const batters = nextMatch.teams[inn.battingTeam].players;
+    const bowlers = nextMatch.teams[inn.bowlingTeam].players;
+    setInningsSetupForm({
+      striker: batters[0]?.name || "",
+      nonStriker: batters[1]?.name || "",
+      bowler:
+        bowlers.find((p) => p.name !== inn.lastCompletedOverBowler)?.name ||
+        bowlers[0]?.name ||
+        "",
+    });
+  }
+
+  function startInningsWithSelectedPlayers() {
+    if (!match || publicMode) return;
+    const { striker, nonStriker, bowler } = inningsSetupForm;
+    if (!striker || !nonStriker || striker === nonStriker || !bowler) {
+      alert("Choose two different openers and one bowler.");
+      return;
+    }
+
+    snapshot();
+    setMatch((prev) => {
+      const next = structuredClone(prev);
+      const inn = next.innings[next.currentInningsIndex];
+      const battingPlayers = next.teams[inn.battingTeam].players;
+      const bowlingPlayers = next.teams[inn.bowlingTeam].players;
+      inn.striker = striker;
+      inn.nonStriker = nonStriker;
+      inn.bowler = bowler;
+      inn.bowlerIndex = bowlingPlayers.findIndex((p) => p.name === bowler);
+      const strikerIndex = battingPlayers.findIndex((p) => p.name === striker);
+      const nonStrikerIndex = battingPlayers.findIndex(
+        (p) => p.name === nonStriker,
+      );
+      inn.nextBatterIndex = Math.max(strikerIndex, nonStrikerIndex, 1) + 1;
+      return next;
+    });
+    setScreen("match");
+    setTab("score");
+  }
+
+  function chooseNextBowler(name) {
+    if (!match || publicMode || !currentInnings || !name) return;
+    if (currentInnings.lastCompletedOverBowler === name) return;
+    snapshot();
+    updateCurrentInnings((inn, next) => {
+      const idx = next.teams[inn.bowlingTeam].players.findIndex(
+        (p) => p.name === name,
+      );
+      inn.bowler = name;
+      inn.bowlerIndex = idx;
+    });
+  }
+
+  function replaceOutBatter(inn, next, outName, nextBatterName) {
+    if (!outName) return;
+    if (nextBatterName) {
+      if (inn.striker === outName) inn.striker = nextBatterName;
+      else if (inn.nonStriker === outName) inn.nonStriker = nextBatterName;
+      else inn.striker = nextBatterName;
+
+      const idx = next.teams[inn.battingTeam].players.findIndex(
+        (p) => p.name === nextBatterName,
+      );
+      if (idx >= inn.nextBatterIndex) inn.nextBatterIndex = idx + 1;
+      return;
+    }
+
+    if (inn.striker === outName) {
+      bringNextBatter(inn, next, outName);
+      return;
+    }
+
+    if (inn.nonStriker === outName) {
+      const nextBatter =
+        next.teams[inn.battingTeam].players[inn.nextBatterIndex];
+      if (nextBatter) {
+        inn.nonStriker = nextBatter.name;
+        inn.nextBatterIndex += 1;
+      } else {
+        inn.nonStriker = "";
+      }
+    }
+  }
+
+  function openWicketPanel() {
+    setWicketType("bowled");
+    setWicketFielder("");
+    setWicketOutBatter("striker");
+    setWicketNextBatter(getBenchBatters()[0]?.name || "");
+    setWicketPanelOpen(true);
+  }
+
+  function wicketNeedsNextBatter() {
+    if (!match || !currentInnings) return false;
+    const afterWickets = currentInnings.wickets + 1;
+    return (
+      afterWickets < getWicketLimitForTeam(match, currentInnings.battingTeam) &&
+      getBenchBatters().length > 0
+    );
+  }
+
   function movePlayer(playerId, targetList) {
     setPlayerLists((lists) =>
       movePlayerBetweenLists(lists, playerId, targetList),
@@ -729,6 +866,8 @@ useEffect(() => {
     setPublicMode(false);
     setTab("score");
     setWicketPanelOpen(false);
+    setWicketOutBatter("striker");
+    setWicketNextBatter("");
     setSelectedScorecardInningsIndex(0);
     setManOfMatch("");
     setScreen("setup");
@@ -741,6 +880,8 @@ useEffect(() => {
     setPublicMode(false);
     setTab("score");
     setWicketPanelOpen(false);
+    setWicketOutBatter("striker");
+    setWicketNextBatter("");
     setSelectedScorecardInningsIndex(0);
     setManOfMatch("");
     setScreen("setup");
@@ -770,6 +911,11 @@ useEffect(() => {
       oversLimit,
       teams,
     });
+    setInningsSetupForm({
+      striker: teams[config.battingFirst].players[0]?.name || "",
+      nonStriker: teams[config.battingFirst].players[1]?.name || "",
+      bowler: teams[otherTeam(config.battingFirst)].players[0]?.name || "",
+    });
     setMatch({
       id: uid(),
       name: config.matchName.trim() || "RCC Match",
@@ -789,7 +935,7 @@ useEffect(() => {
     setHistory([]);
     setCopied(false);
     setPublicMode(false);
-    setScreen("match");
+    setScreen("inningsSetup");
     setTab("score");
     setSelectedScorecardInningsIndex(0);
     setManOfMatch("");
@@ -857,13 +1003,8 @@ useEffect(() => {
     inn.babyOverDone = false;
     inn.currentOverEvents = [];
     inn.lastCompletedOverBowler = finished;
-    const choice = pickNextBowler(
-      next.teams[inn.bowlingTeam].players,
-      inn.bowlerIndex,
-      [finished],
-    );
-    inn.bowlerIndex = choice.index;
-    inn.bowler = choice.name;
+    inn.bowler = "";
+    inn.bowlerIndex = -1;
   }
   function callBabyOver() {
     if (!canCallBabyOver) return;
@@ -877,18 +1018,14 @@ useEffect(() => {
   function endBabyOver() {
     if (!babyDecisionPending || publicMode) return;
     snapshot();
-    updateCurrentInnings((inn, next) => {
+    updateCurrentInnings((inn) => {
       const firstBowler = inn.bowler;
       inn.currentOverIsBaby = false;
       inn.currentOverTarget = 6;
       inn.babyOverDone = true;
-      const choice = pickNextBowler(
-        next.teams[inn.bowlingTeam].players,
-        inn.bowlerIndex,
-        [firstBowler],
-      );
-      inn.bowlerIndex = choice.index;
-      inn.bowler = choice.name;
+      inn.lastCompletedOverBowler = firstBowler;
+      inn.bowler = "";
+      inn.bowlerIndex = -1;
     });
   }
   function makeBabyOverFull() {
@@ -927,16 +1064,28 @@ useEffect(() => {
     }
   }
   function applyScore(type, runs = 0, wicketInfo = null) {
-    if (!match || publicMode || inningsOver || matchOver || babyDecisionPending)
+    if (
+      !match ||
+      publicMode ||
+      inningsOver ||
+      matchOver ||
+      babyDecisionPending ||
+      !currentInnings?.bowler
+    )
       return;
+
     snapshot();
     updateCurrentInnings((inn, next) => {
       const striker = inn.striker;
       const bowler = inn.bowler;
       const isLegal = !["wd", "nb"].includes(type);
-      const isWicket = type === "wicket";
-      const meta = isWicket ? getWicketMeta(wicketInfo?.type) : null;
-      const battingRuns = type === "run" || type === "nb" ? runs : 0;
+      const isWicket = type === "wicket" || type === "runout";
+      const wicketTypeKey = type === "runout" ? "run_out" : wicketInfo?.type;
+      const meta = isWicket ? getWicketMeta(wicketTypeKey) : null;
+      const outBatter = isWicket ? wicketInfo?.outBatter || striker : "";
+      const nextBatterName = wicketInfo?.nextBatter || "";
+      const battingRuns =
+        type === "run" || type === "nb" || type === "runout" ? runs : 0;
       const extraRuns =
         type === "wd" || type === "nb"
           ? 1
@@ -944,15 +1093,19 @@ useEffect(() => {
             ? runs
             : 0;
       const totalRuns = battingRuns + extraRuns;
+
       inn.runs += totalRuns;
+
       if (type === "wd") inn.extras.wd += 1;
       if (type === "nb") inn.extras.nb += 1;
       if (type === "bye") inn.extras.b += runs;
       if (type === "legBye") inn.extras.lb += runs;
+
       if (isLegal) {
         inn.balls += 1;
         inn.currentOverBalls += 1;
       }
+
       if (bowler && inn.bowlStats[bowler]) {
         if (!["bye", "legBye"].includes(type))
           inn.bowlStats[bowler].runs += totalRuns;
@@ -961,35 +1114,51 @@ useEffect(() => {
         if (type === "nb") inn.bowlStats[bowler].noBalls += 1;
         if (isWicket && meta?.bowlerCredit) inn.bowlStats[bowler].wickets += 1;
       }
+
       if (striker && inn.batStats[striker]) {
-        if (type === "run") {
+        if (type === "run" || type === "runout") {
           inn.batStats[striker].runs += battingRuns;
           inn.batStats[striker].balls += 1;
           if (runs === 4) inn.batStats[striker].fours += 1;
           if (runs === 6) inn.batStats[striker].sixes += 1;
         }
+
         if (type === "nb" && battingRuns > 0) {
           inn.batStats[striker].runs += battingRuns;
           if (runs === 4) inn.batStats[striker].fours += 1;
           if (runs === 6) inn.batStats[striker].sixes += 1;
         }
+
         if (["bye", "legBye"].includes(type)) inn.batStats[striker].balls += 1;
-        if (isWicket) {
-          inn.batStats[striker].balls += 1;
-          inn.batStats[striker].out = true;
-          inn.batStats[striker].dismissal = dismissalText(
-            meta.key,
-            bowler,
-            wicketInfo?.fielder || "",
-          );
-          if (!inn.dismissedOrder.includes(striker))
-            inn.dismissedOrder.push(striker);
-        }
       }
+
+      if (isWicket && outBatter && inn.batStats[outBatter]) {
+        if (type === "wicket" && outBatter === striker) {
+          inn.batStats[outBatter].balls += 1;
+        }
+        inn.batStats[outBatter].out = true;
+        inn.batStats[outBatter].dismissal = dismissalText(
+          meta.key,
+          bowler,
+          wicketInfo?.fielder || "",
+        );
+        if (!inn.dismissedOrder.includes(outBatter))
+          inn.dismissedOrder.push(outBatter);
+      }
+
+      const completedRunStrikeChange =
+        ["run", "bye", "legBye", "nb", "runout"].includes(type) &&
+        runs % 2 === 1;
+
+      if (isWicket && type === "runout" && completedRunStrikeChange) {
+        swapStrike(inn, next);
+      }
+
       if (isWicket) {
         inn.wickets += 1;
-        bringNextBatter(inn, next, striker);
+        replaceOutBatter(inn, next, outBatter, nextBatterName);
       }
+
       const event = {
         id: uid(),
         type,
@@ -998,40 +1167,97 @@ useEffect(() => {
         ball: `${inn.completedOvers}.${isLegal ? inn.currentOverBalls : `${inn.currentOverBalls}*`}`,
         striker,
         bowler,
-        wicketType: wicketInfo?.type || "",
+        wicketType: wicketTypeKey || "",
         fielder: wicketInfo?.fielder || "",
+        outBatter,
         at: new Date().toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
         }),
       };
+
       inn.timeline.unshift(event);
       inn.legalEvents.unshift(event);
       inn.currentOverEvents.push(event);
+
       if (isLastManStandingInInnings(next, inn)) inn.nonStriker = "";
+
       const babyPause = inn.currentOverIsBaby && inn.currentOverBalls === 3;
       const overDone = isLegal && inn.currentOverBalls >= inn.currentOverTarget;
-      if (overDone && !babyPause) completeOver(inn, next);
-      else if (
-        !isWicket &&
-        ["run", "bye", "legBye", "nb"].includes(type) &&
-        runs % 2 === 1
-      )
+
+      if (overDone && !babyPause) {
+        if (!isWicket && completedRunStrikeChange) swapStrike(inn, next);
+        completeOver(inn, next);
+      } else if (!isWicket && completedRunStrikeChange) {
         swapStrike(inn, next);
+      }
     });
   }
+
+  function applyRunOutWithRuns(runs = 0) {
+    const meta = getWicketMeta("run_out");
+    const outBatterName =
+      wicketOutBatter === "nonStriker"
+        ? currentInnings?.nonStriker
+        : currentInnings?.striker;
+
+    if (meta.needsFielder && !wicketFielder) {
+      alert("Select fielder for run out.");
+      return;
+    }
+    if (wicketNeedsNextBatter() && !wicketNextBatter) {
+      alert("Choose the next batter.");
+      return;
+    }
+
+    applyScore("runout", runs, {
+      type: "run_out",
+      fielder: wicketFielder,
+      outBatter: outBatterName,
+      nextBatter: wicketNextBatter,
+    });
+    setWicketPanelOpen(false);
+    setWicketFielder("");
+    setWicketNextBatter("");
+    setWicketOutBatter("striker");
+    setWicketType("bowled");
+  }
+
   function submitWicket() {
     const meta = getWicketMeta(wicketType);
     if (meta.requiresLbw && !match?.rules?.lbw) return;
     if (wicketType === "caught" && wicketFielder === currentInnings?.bowler)
       return;
-    applyScore("wicket", 0, { type: wicketType, fielder: wicketFielder });
+    if (meta.needsFielder && !wicketFielder) {
+      alert("Select fielder for this wicket.");
+      return;
+    }
+    if (wicketNeedsNextBatter() && !wicketNextBatter) {
+      alert("Choose the next batter.");
+      return;
+    }
+
+    if (wicketType === "run_out") {
+      applyRunOutWithRuns(0);
+      return;
+    }
+
+    applyScore("wicket", 0, {
+      type: wicketType,
+      fielder: wicketFielder,
+      outBatter: currentInnings?.striker,
+      nextBatter: wicketNextBatter,
+    });
     setWicketPanelOpen(false);
     setWicketFielder("");
+    setWicketNextBatter("");
+    setWicketOutBatter("striker");
   }
+
   function startNextInnings(options = {}) {
     if (!match || publicMode || matchOver || !hasNextInnings) return;
     snapshot();
+    let setupForm = { striker: "", nonStriker: "", bowler: "" };
     setMatch((prev) => {
       const next = structuredClone(prev);
       if (options.followOn) next.followOnEnforced = true;
@@ -1052,10 +1278,19 @@ useEffect(() => {
         }),
       );
       next.currentInningsIndex = nextIndex;
+      setupForm = {
+        striker: next.teams[battingTeam].players[0]?.name || "",
+        nonStriker: next.teams[battingTeam].players[1]?.name || "",
+        bowler: next.teams[bowlingTeam].players[0]?.name || "",
+      };
       return next;
     });
+    setInningsSetupForm(setupForm);
+    setScreen("inningsSetup");
+    setTab("score");
     setSelectedScorecardInningsIndex(match.currentInningsIndex + 1);
   }
+
   function declareInnings() {
     if (
       !match ||
@@ -1148,14 +1383,15 @@ useEffect(() => {
 
     return [...map.values()].map((player) => {
       const economy = player.bowlBalls
-        ? (player.bowlRuns / (player.bowlBalls / 6))
+        ? player.bowlRuns / (player.bowlBalls / 6)
         : null;
       const battingBonus = player.runs >= 50 ? 12 : player.runs >= 30 ? 6 : 0;
       const strikeBonus =
         player.balls >= 6 && player.runs >= 15
           ? Math.min(Math.max((player.runs / player.balls) * 20 - 18, 0), 10)
           : 0;
-      const bowlingBonus = player.wickets >= 3 ? 12 : player.wickets >= 2 ? 7 : 0;
+      const bowlingBonus =
+        player.wickets >= 3 ? 12 : player.wickets >= 2 ? 7 : 0;
       const economyBonus =
         economy !== null && player.bowlBalls >= 6
           ? Math.max(0, Math.min(10, 10 - economy))
@@ -1207,7 +1443,9 @@ useEffect(() => {
     if (batting) parts.push(`batting ${batting}`);
     if (bowling) parts.push(`bowling ${bowling}`);
     if (player.fielding) {
-      parts.push(`${player.fielding} fielding dismissal${player.fielding === 1 ? "" : "s"}`);
+      parts.push(
+        `${player.fielding} fielding dismissal${player.fielding === 1 ? "" : "s"}`,
+      );
     }
 
     return parts.length ? parts.join(", ") : "good all-round contribution";
@@ -1283,7 +1521,7 @@ useEffect(() => {
 
   if (ENABLE_AUTH && authLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+      <div className="min-h-screen bg-green-950 text-white flex items-center justify-center p-6">
         <div className="rounded-3xl bg-white/10 p-6 ring-1 ring-white/15">
           <p className="text-xl font-black">Loading RCC Scoring...</p>
         </div>
@@ -1293,21 +1531,21 @@ useEffect(() => {
 
   if (ENABLE_AUTH && !session && queryMode !== "public") {
     return (
-      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+      <div className="min-h-screen bg-green-950 text-white flex items-center justify-center p-6">
         <div className="max-w-md w-full rounded-3xl bg-white/10 p-6 ring-1 ring-white/15 shadow-2xl">
-          <div className="inline-flex items-center gap-2 rounded-full bg-emerald-400 text-slate-950 px-4 py-2 text-sm font-black">
+          <div className="inline-flex items-center gap-2 rounded-full bg-green-900 text-green-950 px-4 py-2 text-sm font-black">
             {APP_NAME} · {APP_VERSION}
           </div>
 
           <h1 className="mt-5 text-4xl font-black">Sign in to score</h1>
-          <p className="mt-3 text-slate-300">
+          <p className="mt-3 text-green-100">
             Use your Google account to access scorer mode. Public viewer links
             will stay read-only later.
           </p>
 
           <button
             onClick={signInWithGoogle}
-            className="mt-6 w-full rounded-2xl bg-white text-slate-950 px-5 py-4 font-black hover:bg-slate-100"
+            className="mt-6 w-full rounded-2xl bg-white text-green-950 px-5 py-4 font-black hover:bg-white"
           >
             Continue with Google
           </button>
@@ -1316,12 +1554,12 @@ useEffect(() => {
     );
   }
   const setupRoot = darkMode
-    ? "min-h-screen bg-slate-950 text-white p-4 md:p-8"
-    : "min-h-screen bg-slate-100 text-slate-950 p-4 md:p-8";
+    ? "min-h-screen bg-green-950 text-white p-4 md:p-8"
+    : "min-h-screen bg-white text-green-950 p-4 md:p-8";
   const setupPanel = darkMode
     ? "rounded-3xl bg-white/10 ring-1 ring-white/15 backdrop-blur p-5 shadow-2xl"
-    : "rounded-3xl bg-white ring-1 ring-slate-200 p-5 shadow-sm";
-  const setupMuted = darkMode ? "text-slate-300" : "text-slate-600";
+    : "rounded-3xl bg-white ring-1 ring-green-100 p-5 shadow-sm";
+  const setupMuted = darkMode ? "text-green-100" : "text-green-800";
 
   if (screen === "setup")
     return (
@@ -1332,7 +1570,7 @@ useEffect(() => {
             animate={{ opacity: 1, y: 0 }}
             className="mb-8"
           >
-            <div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-emerald-100 text-emerald-900 ring-1 ring-emerald-200">
+            <div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-green-950 text-white ring-1 ring-green-800">
               <Zap size={16} /> {APP_NAME} · {APP_VERSION}
             </div>
             <div className="mt-5 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
@@ -1341,7 +1579,7 @@ useEffect(() => {
               </h1>
               <button
                 onClick={() => setDarkMode(!darkMode)}
-                className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-black flex items-center gap-2"
+                className="rounded-2xl bg-green-950 text-white px-4 py-3 font-black flex items-center gap-2"
               >
                 {darkMode ? <Sun size={18} /> : <Moon size={18} />}{" "}
                 {darkMode ? "Light mode" : "Dark mode"}
@@ -1353,12 +1591,12 @@ useEffect(() => {
             </p>
             {session?.user?.email && (
               <div className="mt-4 flex flex-wrap items-center gap-3">
-                <span className="rounded-2xl bg-emerald-100 text-emerald-900 px-4 py-2 text-sm font-black">
+                <span className="rounded-2xl bg-green-950 text-white px-4 py-2 text-sm font-black">
                   Logged in as {session.user.email}
                 </span>
                 <button
                   onClick={signOut}
-                  className="rounded-2xl bg-rose-100 text-rose-800 px-4 py-2 text-sm font-black hover:bg-rose-200"
+                  className="rounded-2xl bg-red-50 text-red-800 px-4 py-2 text-sm font-black hover:bg-red-100"
                 >
                   Sign out
                 </button>
@@ -1374,7 +1612,7 @@ useEffect(() => {
                 <label className="md:col-span-2">
                   <span className={`text-sm ${setupMuted}`}>Match name</span>
                   <input
-                    className="mt-1 w-full rounded-2xl border border-slate-200 p-3 outline-none"
+                    className="mt-1 w-full rounded-2xl border border-green-100 p-3 outline-none"
                     placeholder="Match name (you can put the date here)"
                     value={config.matchName}
                     onChange={(e) =>
@@ -1390,7 +1628,7 @@ useEffect(() => {
                     <button
                       key={key}
                       onClick={() => setConfig({ ...config, format: key })}
-                      className={`rounded-2xl p-3 font-semibold ring-1 ${config.format === key ? "bg-emerald-400 text-slate-950" : "bg-slate-100"}`}
+                      className={`rounded-2xl p-3 font-semibold ring-1 ${config.format === key ? "bg-green-900 text-green-950" : "bg-white"}`}
                     >
                       {label}
                     </button>
@@ -1404,7 +1642,7 @@ useEffect(() => {
                     type="number"
                     min="1"
                     disabled={config.format === "test"}
-                    className="mt-1 w-full rounded-2xl border border-slate-200 p-3 outline-none disabled:opacity-40"
+                    className="mt-1 w-full rounded-2xl border border-green-100 p-3 outline-none disabled:opacity-40"
                     value={config.overs}
                     onChange={(e) =>
                       setConfig({ ...config, overs: Number(e.target.value) })
@@ -1419,7 +1657,7 @@ useEffect(() => {
                     type="number"
                     min="0"
                     disabled={config.format === "test"}
-                    className="mt-1 w-full rounded-2xl border border-slate-200 p-3 outline-none disabled:opacity-40"
+                    className="mt-1 w-full rounded-2xl border border-green-100 p-3 outline-none disabled:opacity-40"
                     value={config.powerplayOvers}
                     onChange={(e) =>
                       setConfig({
@@ -1429,16 +1667,16 @@ useEffect(() => {
                     }
                   />
                 </label>
-                <div className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
+                <div className="rounded-2xl bg-white p-4 ring-1 ring-green-100">
                   <p className={`text-sm ${setupMuted}`}>Toss decision</p>
                   <p className="font-black mt-1">After Start Match</p>
                 </div>
-                <div className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
+                <div className="rounded-2xl bg-white p-4 ring-1 ring-green-100">
                   <p className={`text-sm ${setupMuted}`}>Wickets</p>
                   <p className="font-black mt-1">Auto from team size + LMS</p>
                 </div>
               </div>
-              <div className="mt-6 rounded-3xl bg-slate-950/80 text-white p-4">
+              <div className="mt-6 rounded-3xl bg-green-950/80 text-white p-4">
                 <h3 className="text-lg font-black flex items-center gap-2">
                   <Settings2 size={19} /> Match Rules
                 </h3>
@@ -1495,7 +1733,7 @@ useEffect(() => {
                       type="number"
                       min="1"
                       disabled={!config.rules.babyOversAllowed}
-                      className="mt-2 w-full rounded-2xl bg-slate-950 border border-white/10 p-3"
+                      className="mt-2 w-full rounded-2xl bg-green-950 border border-white/10 p-3"
                       value={config.rules.babyOversPerInnings}
                       onChange={(e) =>
                         setConfig({
@@ -1510,20 +1748,20 @@ useEffect(() => {
                   </label>
                 </div>
               </div>
-              <div className="mt-6 rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-200">
+              <div className="mt-6 rounded-3xl bg-white p-4 ring-1 ring-green-100">
                 <h3 className="text-lg font-black flex items-center gap-2">
                   <UserPlus size={19} /> Add Players
                 </h3>
                 <textarea
                   rows={2}
-                  className="mt-3 w-full rounded-2xl border border-slate-200 p-3"
+                  className="mt-3 w-full rounded-2xl border border-green-100 p-3"
                   placeholder="Example: Aman, Rohan, Dev"
                   value={newPlayer}
                   onChange={(e) => setNewPlayer(e.target.value)}
                 />
                 <button
                   onClick={addBulkPlayers}
-                  className="mt-2 rounded-2xl bg-emerald-400 text-slate-950 px-4 py-3 font-black"
+                  className="mt-2 rounded-2xl bg-green-900 text-green-950 px-4 py-3 font-black"
                 >
                   Add all
                 </button>
@@ -1578,7 +1816,7 @@ useEffect(() => {
                       <ShieldCheck /> Ready?
                     </h2>
                     {!canStart && (
-                      <p className="mt-2 text-amber-500 font-bold">
+                      <p className="mt-2 text-red-700 font-bold">
                         Add at least one player to both teams.
                       </p>
                     )}
@@ -1587,7 +1825,7 @@ useEffect(() => {
                     <button
                       onClick={startMatch}
                       disabled={!canStart}
-                      className="rounded-2xl bg-emerald-400 text-slate-950 px-6 py-4 font-black disabled:opacity-40 flex items-center gap-2"
+                      className="rounded-2xl bg-green-900 text-green-950 px-6 py-4 font-black disabled:opacity-40 flex items-center gap-2"
                     >
                       <Play size={18} /> Start Match
                     </button>
@@ -1595,7 +1833,7 @@ useEffect(() => {
                       onClick={() =>
                         setPlayerLists((l) => ({ ...l, pool: [] }))
                       }
-                      className="rounded-2xl bg-slate-100 px-4 py-4 font-bold flex items-center gap-2"
+                      className="rounded-2xl bg-white px-4 py-4 font-bold flex items-center gap-2"
                     >
                       <Trash2 size={18} /> Clear pool
                     </button>
@@ -1608,11 +1846,110 @@ useEffect(() => {
       </div>
     );
 
+  if (screen === "inningsSetup" && match && currentInnings) {
+    const inningsBattingTeam = match.teams[currentInnings.battingTeam];
+    const inningsBowlingTeam = match.teams[currentInnings.bowlingTeam];
+    return (
+      <div className={setupRoot}>
+        <div className="max-w-5xl mx-auto">
+          <div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-green-950 text-white ring-1 ring-green-800">
+            <Trophy size={16} /> Innings {match.currentInningsIndex + 1} setup ·{" "}
+            {APP_VERSION}
+          </div>
+          <section className={`${setupPanel} mt-6`}>
+            <h1 className="text-3xl md:text-5xl font-black tracking-tight">
+              Choose openers and bowler
+            </h1>
+            <p className={`mt-3 ${setupMuted}`}>
+              Batting: <b>{inningsBattingTeam.name}</b> · Bowling:{" "}
+              <b>{inningsBowlingTeam.name}</b>
+            </p>
+
+            <div className="mt-6 grid lg:grid-cols-3 gap-5">
+              <div>
+                <h2 className="font-black text-lg">Striker</h2>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {inningsBattingTeam.players.map((p) => (
+                    <button
+                      key={p.id}
+                      disabled={inningsSetupForm.nonStriker === p.name}
+                      onClick={() =>
+                        setInningsSetupForm((f) => ({ ...f, striker: p.name }))
+                      }
+                      className={`rounded-2xl px-3 py-3 text-sm font-black disabled:opacity-30 ${inningsSetupForm.striker === p.name ? "bg-green-900 text-green-950" : "bg-white text-green-950"}`}
+                    >
+                      {p.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <h2 className="font-black text-lg">Non-striker</h2>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {inningsBattingTeam.players.map((p) => (
+                    <button
+                      key={p.id}
+                      disabled={inningsSetupForm.striker === p.name}
+                      onClick={() =>
+                        setInningsSetupForm((f) => ({
+                          ...f,
+                          nonStriker: p.name,
+                        }))
+                      }
+                      className={`rounded-2xl px-3 py-3 text-sm font-black disabled:opacity-30 ${inningsSetupForm.nonStriker === p.name ? "bg-green-900 text-green-950" : "bg-white text-green-950"}`}
+                    >
+                      {p.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <h2 className="font-black text-lg">Opening bowler</h2>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {inningsBowlingTeam.players.map((p) => (
+                    <button
+                      key={p.id}
+                      onClick={() =>
+                        setInningsSetupForm((f) => ({ ...f, bowler: p.name }))
+                      }
+                      className={`rounded-2xl px-3 py-3 text-sm font-black ${inningsSetupForm.bowler === p.name ? "bg-white text-green-950" : "bg-white text-green-950"}`}
+                    >
+                      {p.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button
+                onClick={startInningsWithSelectedPlayers}
+                className="rounded-2xl bg-green-900 text-green-950 px-6 py-4 font-black flex items-center gap-2"
+              >
+                <Play size={18} /> Start innings
+              </button>
+              <button
+                onClick={() =>
+                  setScreen(match.currentInningsIndex === 0 ? "toss" : "match")
+                }
+                className="rounded-2xl bg-white px-6 py-4 font-bold"
+              >
+                Back
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+    );
+  }
+
   if (screen === "toss")
     return (
       <div className={setupRoot}>
         <div className="max-w-5xl mx-auto">
-          <div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-emerald-100 text-emerald-900 ring-1 ring-emerald-200">
+          <div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-green-950 text-white ring-1 ring-green-800">
             <Trophy size={16} /> Toss / first innings decision · {APP_VERSION}
           </div>
           <div className="mt-6 grid lg:grid-cols-[1fr_.8fr] gap-5">
@@ -1631,7 +1968,7 @@ useEffect(() => {
                   <button
                     key={id}
                     onClick={() => setConfig({ ...config, battingFirst: id })}
-                    className={`rounded-3xl p-5 text-left font-black ring-1 ${config.battingFirst === id ? "bg-emerald-400 text-slate-950" : "bg-white"}`}
+                    className={`rounded-3xl p-5 text-left font-black ring-1 ${config.battingFirst === id ? "bg-green-900 text-green-950" : "bg-white"}`}
                   >
                     <span className="block text-2xl">{name}</span>
                     <span className="text-sm opacity-75">Bat first</span>
@@ -1641,13 +1978,13 @@ useEffect(() => {
               <div className="mt-6 flex gap-3">
                 <button
                   onClick={confirmTossAndStartMatch}
-                  className="rounded-2xl bg-emerald-400 text-slate-950 px-6 py-4 font-black flex items-center gap-2"
+                  className="rounded-2xl bg-green-900 text-green-950 px-6 py-4 font-black flex items-center gap-2"
                 >
                   <Play size={18} /> Start scoring
                 </button>
                 <button
                   onClick={() => setScreen("setup")}
-                  className="rounded-2xl bg-slate-100 px-6 py-4 font-bold"
+                  className="rounded-2xl bg-white px-6 py-4 font-bold"
                 >
                   Back
                 </button>
@@ -1687,33 +2024,33 @@ useEffect(() => {
 
   return (
     <div
-      className={`${darkMode ? "rcc-dark " : ""}min-h-screen bg-slate-100 text-slate-950 p-4 md:p-8`}
+      className={`${darkMode ? "rcc-dark " : ""}min-h-screen bg-white text-green-950 p-4 md:p-8`}
     >
       <style>
         {darkMode
-          ? `.rcc-dark{background:#020617;color:#f8fafc}.rcc-dark .bg-white,.rcc-dark .bg-slate-50,.rcc-dark .bg-slate-100{background-color:#0f172a!important}.rcc-dark .text-slate-950,.rcc-dark .text-slate-700,.rcc-dark .text-slate-600{color:#f8fafc!important}.rcc-dark .text-slate-500{color:#cbd5e1!important}.rcc-dark .ring-slate-200,.rcc-dark .border-slate-200{border-color:#334155!important;--tw-ring-color:#334155!important}.rcc-dark select,.rcc-dark input{background:#020617!important;color:#f8fafc!important}`
+          ? `.rcc-dark{background:#052e24;color:#f8fafc}.rcc-dark .bg-white,.rcc-dark .bg-white,.rcc-dark .bg-white{background-color:#0b3d2e!important}.rcc-dark .text-green-950,.rcc-dark .text-green-900,.rcc-dark .text-green-800{color:#f8fafc!important}.rcc-dark .text-green-700{color:#cbd5e1!important}.rcc-dark .ring-green-100,.rcc-dark .border-green-100{border-color:#14532d!important;--tw-ring-color:#14532d!important}.rcc-dark select,.rcc-dark input{background:#052e24!important;color:#f8fafc!important}`
           : ""}
       </style>
       <div className="max-w-7xl mx-auto">
         <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-5">
           <div>
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="rounded-full bg-slate-950 text-white px-3 py-1 font-semibold">
+              <span className="rounded-full bg-green-950 text-white px-3 py-1 font-semibold">
                 {match.name}
               </span>
-              <span className="rounded-full bg-emerald-100 text-emerald-800 px-3 py-1 font-semibold">
+              <span className="rounded-full bg-green-950 text-green-950 px-3 py-1 font-semibold">
                 {match.version}
               </span>
-              <span className="rounded-full bg-emerald-100 text-emerald-800 px-3 py-1 font-semibold">
+              <span className="rounded-full bg-green-950 text-green-950 px-3 py-1 font-semibold">
                 Innings {match.currentInningsIndex + 1}/{maxInnings}
               </span>
               {currentInnings.declared && (
-                <span className="rounded-full bg-orange-100 text-orange-800 px-3 py-1 font-semibold">
+                <span className="rounded-full bg-green-100 text-green-950 px-3 py-1 font-semibold">
                   Declared
                 </span>
               )}
               {match.followOnEnforced && (
-                <span className="rounded-full bg-purple-100 text-purple-800 px-3 py-1 font-semibold">
+                <span className="rounded-full bg-green-100 text-green-950 px-3 py-1 font-semibold">
                   Follow-on
                 </span>
               )}
@@ -1730,28 +2067,28 @@ useEffect(() => {
           <div className="flex gap-2">
             <button
               onClick={() => setDarkMode(!darkMode)}
-              className="rounded-2xl bg-white px-4 py-3 font-bold ring-1 ring-slate-200 flex items-center gap-2"
+              className="rounded-2xl bg-white px-4 py-3 font-bold ring-1 ring-green-100 flex items-center gap-2"
             >
               {darkMode ? <Sun size={17} /> : <Moon size={17} />}{" "}
               {darkMode ? "Light" : "Dark"}
             </button>
             <button
               onClick={() => setPublicMode(!publicMode)}
-              className="rounded-2xl bg-white px-4 py-3 font-bold ring-1 ring-slate-200 flex items-center gap-2"
+              className="rounded-2xl bg-white px-4 py-3 font-bold ring-1 ring-green-100 flex items-center gap-2"
             >
               {publicMode ? <Lock size={17} /> : <Eye size={17} />}{" "}
               {publicMode ? "Scorer" : "Public"}
             </button>
             <button
               onClick={shareLink}
-              className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-bold flex items-center gap-2"
+              className="rounded-2xl bg-green-950 text-white px-4 py-3 font-bold flex items-center gap-2"
             >
               <Share2 size={17} /> {copied ? "Copied" : "Share"}
             </button>
           </div>
         </header>
         {matchOver && (
-          <div className="mb-5 rounded-[2rem] bg-emerald-50 p-5 ring-1 ring-emerald-200 text-emerald-900">
+          <div className="mb-5 rounded-[2rem] bg-green-50 p-5 ring-1 ring-green-800 text-white">
             <h2 className="text-2xl font-black flex items-center gap-2">
               <Flag /> Result
             </h2>
@@ -1760,10 +2097,10 @@ useEffect(() => {
         )}
         <main className="grid xl:grid-cols-[1fr_420px] gap-5">
           <section className="space-y-5">
-            <div className="rounded-[2rem] bg-white p-5 md:p-7 shadow-sm ring-1 ring-slate-200">
+            <div className="sticky top-0 z-30 rounded-[2rem] bg-white/95 p-5 md:p-7 shadow-sm ring-1 ring-green-100 backdrop-blur">
               <div className="grid md:grid-cols-[1fr_auto] gap-5 items-center">
                 <div>
-                  <p className="text-slate-500 font-semibold">Batting now</p>
+                  <p className="text-green-700 font-semibold">Batting now</p>
                   <div className="mt-2 flex flex-wrap items-end gap-3">
                     <h2 className="text-6xl md:text-8xl font-black tracking-tighter">
                       {currentInnings.runs}/{currentInnings.wickets}
@@ -1772,7 +2109,7 @@ useEffect(() => {
                       <p className="text-2xl font-black">
                         {inningsOversText(currentInnings)} overs
                       </p>
-                      <p className="text-slate-500">
+                      <p className="text-green-700">
                         CRR {rr(currentInnings.runs, currentInnings.balls)}
                       </p>
                     </div>
@@ -1786,22 +2123,22 @@ useEffect(() => {
                     </p>
                   )}
                 </div>
-                <div className="rounded-3xl bg-slate-950 text-white p-5">
-                  <p className="text-slate-400 text-sm">Extras</p>
+                <div className="rounded-3xl bg-green-950 text-white p-5">
+                  <p className="text-green-200 text-sm">Extras</p>
                   <p className="text-xl font-black mt-1">
                     {currentInnings.extras.wd +
                       currentInnings.extras.nb +
                       currentInnings.extras.b +
                       currentInnings.extras.lb}
                   </p>
-                  <p className="text-slate-400 text-sm">
+                  <p className="text-green-200 text-sm">
                     Wd {currentInnings.extras.wd}, Nb {currentInnings.extras.nb}
                     , B {currentInnings.extras.b}, Lb {currentInnings.extras.lb}
                   </p>
                 </div>
               </div>
             </div>
-            <div className="rounded-[2rem] bg-white p-5 shadow-sm ring-1 ring-slate-200">
+            <div className="rounded-[2rem] bg-white p-5 shadow-sm ring-1 ring-green-100">
               <div className="flex gap-2 overflow-x-auto pb-1">
                 {[
                   ["score", "Scoring"],
@@ -1812,7 +2149,7 @@ useEffect(() => {
                   <button
                     key={key}
                     onClick={() => setTab(key)}
-                    className={`rounded-2xl px-4 py-3 font-bold whitespace-nowrap ${tab === key ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-700"}`}
+                    className={`rounded-2xl px-4 py-3 font-bold whitespace-nowrap ${tab === key ? "bg-green-950 text-white" : "bg-white text-green-900"}`}
                   >
                     {label}
                   </button>
@@ -1821,82 +2158,78 @@ useEffect(() => {
               {tab === "score" && (
                 <div className="mt-5 grid lg:grid-cols-[1fr_280px] gap-5">
                   <div>
-                    <div
-                      className={`grid ${isLastManNow ? "sm:grid-cols-2" : "sm:grid-cols-3"} gap-3 mb-4`}
-                    >
-                      <label>
-                        <span className="text-xs font-bold text-slate-500 uppercase">
-                          Striker
-                        </span>
-                        <select
-                          disabled={publicMode || matchOver}
-                          className="mt-1 w-full rounded-2xl border border-slate-200 p-3 bg-white"
-                          value={currentInnings.striker}
-                          onChange={(e) => setRole("striker", e.target.value)}
+                    <div className="grid sm:grid-cols-3 gap-3 mb-4">
+                      {[
+                        activeBatterCard(currentInnings.striker, "Striker"),
+                        activeBatterCard(
+                          currentInnings.nonStriker,
+                          isLastManNow ? "Last man" : "Non-striker",
+                        ),
+                        {
+                          name: currentInnings.bowler || "Choose bowler",
+                          label: "Bowler",
+                          line: currentInnings.bowler
+                            ? "Current over"
+                            : "Over not started",
+                        },
+                      ].map((card) => (
+                        <div
+                          key={card.label}
+                          className="rounded-3xl bg-white p-4 ring-1 ring-green-100"
                         >
-                          {battingTeam.players.map((p) => (
-                            <option key={p.id}>{p.name}</option>
-                          ))}
-                        </select>
-                      </label>
-                      {!isLastManNow && (
-                        <label>
-                          <span className="text-xs font-bold text-slate-500 uppercase">
-                            Non-striker
-                          </span>
-                          <select
-                            disabled={publicMode || matchOver}
-                            className="mt-1 w-full rounded-2xl border border-slate-200 p-3 bg-white"
-                            value={currentInnings.nonStriker}
-                            onChange={(e) =>
-                              setRole("nonStriker", e.target.value)
-                            }
-                          >
-                            {battingTeam.players.map((p) => (
-                              <option key={p.id}>{p.name}</option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                      <label>
-                        <span className="text-xs font-bold text-slate-500 uppercase">
-                          Bowler
-                        </span>
-                        <select
-                          disabled={publicMode || matchOver || !canChangeBowler}
-                          className="mt-1 w-full rounded-2xl border border-slate-200 p-3 bg-white"
-                          value={currentInnings.bowler}
-                          onChange={(e) => setRole("bowler", e.target.value)}
-                        >
+                          <p className="text-xs font-bold uppercase text-green-700">
+                            {card.label}
+                          </p>
+                          <p className="mt-1 text-2xl font-black">
+                            {card.name}
+                          </p>
+                          <p className="text-sm font-semibold text-green-700">
+                            {card.line}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                    {!currentInnings.bowler && !inningsOver && !matchOver && (
+                      <div className="mb-4 rounded-3xl bg-white p-4 text-green-950 ring-1 ring-green-100">
+                        <p className="font-black">
+                          Choose bowler for this over
+                        </p>
+                        <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
                           {bowlingTeam.players.map((p) => (
-                            <option
+                            <button
                               key={p.id}
-                              disabled={isBowlerOptionDisabled(p.name)}
+                              disabled={
+                                publicMode ||
+                                currentInnings.lastCompletedOverBowler ===
+                                  p.name
+                              }
+                              onClick={() => chooseNextBowler(p.name)}
+                              className="rounded-2xl bg-green-950 px-3 py-3 text-sm font-black text-white disabled:opacity-35"
                             >
                               {p.name}
-                              {isBowlerOptionDisabled(p.name)
+                              {currentInnings.lastCompletedOverBowler === p.name
                                 ? " (not allowed)"
                                 : ""}
-                            </option>
+                            </button>
                           ))}
-                        </select>
-                      </label>
-                    </div>
+                        </div>
+                      </div>
+                    )}
                     {babyDecisionPending && (
-                      <div className="mb-4 rounded-2xl bg-pink-50 p-4 text-pink-900 font-semibold ring-1 ring-pink-100">
+                      <div className="mb-4 rounded-2xl bg-white p-4 text-green-950 font-semibold ring-1 ring-green-100">
                         <p>Baby over has reached 3 legal balls.</p>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button
                             disabled={publicMode}
                             onClick={endBabyOver}
-                            className="rounded-2xl bg-pink-600 text-white px-4 py-3 font-black"
+                            className="rounded-2xl bg-green-950 text-white px-4 py-3 font-black"
                           >
                             Change bowler for remaining 3 balls
                           </button>
                           <button
                             disabled={publicMode}
                             onClick={makeBabyOverFull}
-                            className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-black"
+                            className="rounded-2xl bg-green-950 text-white px-4 py-3 font-black"
                           >
                             Give full over to same bowler
                           </button>
@@ -1904,7 +2237,7 @@ useEffect(() => {
                       </div>
                     )}
                     {inningsOver && !matchOver && (
-                      <div className="mb-4 rounded-2xl bg-amber-50 p-4 text-amber-900 font-semibold ring-1 ring-amber-100">
+                      <div className="mb-4 rounded-2xl bg-white p-4 text-green-950 font-semibold ring-1 ring-green-100">
                         <p>
                           {currentInnings.declared
                             ? "Innings declared."
@@ -1917,7 +2250,7 @@ useEffect(() => {
                               onClick={() =>
                                 startNextInnings({ followOn: true })
                               }
-                              className="rounded-2xl bg-purple-600 text-white px-4 py-3 font-black"
+                              className="rounded-2xl bg-green-950 text-white px-4 py-3 font-black"
                             >
                               Enforce follow-on
                             </button>
@@ -1926,7 +2259,7 @@ useEffect(() => {
                             <button
                               disabled={publicMode}
                               onClick={() => startNextInnings()}
-                              className="rounded-2xl bg-emerald-600 text-white px-4 py-3 font-black"
+                              className="rounded-2xl bg-green-900 text-white px-4 py-3 font-black"
                             >
                               Start next innings
                             </button>
@@ -1934,7 +2267,7 @@ useEffect(() => {
                           <button
                             disabled={publicMode}
                             onClick={endMatch}
-                            className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-black"
+                            className="rounded-2xl bg-green-950 text-white px-4 py-3 font-black"
                           >
                             End match
                           </button>
@@ -1949,10 +2282,11 @@ useEffect(() => {
                             publicMode ||
                             inningsOver ||
                             matchOver ||
-                            babyDecisionPending
+                            babyDecisionPending ||
+                            !currentInnings.bowler
                           }
                           onClick={() => applyScore("run", r)}
-                          className={`aspect-square rounded-3xl text-white text-3xl font-black shadow disabled:opacity-35 ${r === 6 ? "bg-emerald-600" : r === 4 ? "bg-sky-600" : "bg-slate-950"}`}
+                          className={`aspect-square rounded-3xl text-white text-3xl font-black shadow disabled:opacity-35 ${r === 6 ? "bg-blue-950" : r === 4 ? "bg-sky-400" : "bg-green-950"}`}
                         >
                           {r === 0 ? "•" : r}
                         </button>
@@ -1962,10 +2296,11 @@ useEffect(() => {
                           publicMode ||
                           inningsOver ||
                           matchOver ||
-                          babyDecisionPending
+                          babyDecisionPending ||
+                          !currentInnings.bowler
                         }
-                        onClick={() => setWicketPanelOpen(!wicketPanelOpen)}
-                        className="aspect-square rounded-3xl bg-rose-600 text-white text-3xl font-black"
+                        onClick={openWicketPanel}
+                        className="aspect-square rounded-3xl bg-red-700 text-white text-3xl font-black"
                       >
                         W
                       </button>
@@ -1974,22 +2309,23 @@ useEffect(() => {
                           publicMode ||
                           inningsOver ||
                           matchOver ||
-                          babyDecisionPending
+                          babyDecisionPending ||
+                          !currentInnings.bowler
                         }
                         onClick={() => applyScore("wd", 0)}
-                        className="aspect-square rounded-3xl bg-amber-400 text-slate-950 text-2xl font-black"
+                        className="aspect-square rounded-3xl bg-white text-green-950 text-2xl font-black"
                       >
                         Wd
                       </button>
                     </div>
                     {wicketPanelOpen && (
-                      <div className="mt-4 rounded-3xl bg-rose-50 p-4 ring-1 ring-rose-100">
-                        <h3 className="font-black mb-3 text-rose-900">
+                      <div className="mt-4 rounded-3xl bg-red-50 p-4 ring-1 ring-red-100">
+                        <h3 className="font-black mb-3 text-red-900">
                           Wicket details
                         </h3>
                         <div className="grid md:grid-cols-2 gap-3">
                           <select
-                            className="rounded-2xl border border-rose-200 p-3 bg-white"
+                            className="rounded-2xl border border-red-200 p-3 bg-white"
                             value={wicketType}
                             onChange={(e) => setWicketType(e.target.value)}
                           >
@@ -2003,7 +2339,7 @@ useEffect(() => {
                           </select>
                           {getWicketMeta(wicketType).needsFielder && (
                             <select
-                              className="rounded-2xl border border-rose-200 p-3 bg-white"
+                              className="rounded-2xl border border-red-200 p-3 bg-white"
                               value={wicketFielder}
                               onChange={(e) => setWicketFielder(e.target.value)}
                             >
@@ -2020,12 +2356,82 @@ useEffect(() => {
                             </select>
                           )}
                         </div>
+                        {wicketType === "run_out" && (
+                          <div className="mt-4 rounded-2xl bg-white p-3 ring-1 ring-red-100">
+                            <p className="text-sm font-black text-red-900">
+                              Who is out?
+                            </p>
+                            <div className="mt-2 grid grid-cols-2 gap-2">
+                              <button
+                                onClick={() => setWicketOutBatter("striker")}
+                                className={`rounded-2xl px-3 py-3 text-sm font-black ${wicketOutBatter === "striker" ? "bg-red-700 text-white" : "bg-red-50 text-red-900"}`}
+                              >
+                                Striker: {currentInnings.striker}
+                              </button>
+                              {!isLastManNow && (
+                                <button
+                                  onClick={() =>
+                                    setWicketOutBatter("nonStriker")
+                                  }
+                                  className={`rounded-2xl px-3 py-3 text-sm font-black ${wicketOutBatter === "nonStriker" ? "bg-red-700 text-white" : "bg-red-50 text-red-900"}`}
+                                >
+                                  Non-striker: {currentInnings.nonStriker}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        {wicketNeedsNextBatter() && (
+                          <div className="mt-4 rounded-2xl bg-white p-3 ring-1 ring-red-100">
+                            <p className="text-sm font-black text-red-900">
+                              Next batter
+                            </p>
+                            <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-2">
+                              {getBenchBatters().map((p) => (
+                                <button
+                                  key={p.id}
+                                  onClick={() => setWicketNextBatter(p.name)}
+                                  className={`rounded-2xl px-3 py-3 text-sm font-black ${wicketNextBatter === p.name ? "bg-green-900 text-green-950" : "bg-white text-green-950"}`}
+                                >
+                                  {p.name}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {wicketType === "run_out" && (
+                          <div className="mt-4 rounded-2xl bg-white p-3 ring-1 ring-red-100">
+                            <p className="text-sm font-black text-red-900">
+                              Run out with completed runs
+                            </p>
+                            <p className="mt-1 text-xs text-red-700">
+                              Choose who is out. Completed runs are added before
+                              the wicket.
+                            </p>
+                            <div className="mt-3 grid grid-cols-4 gap-2">
+                              {[0, 1, 2, 3].map((r) => (
+                                <button
+                                  key={r}
+                                  disabled={
+                                    publicMode || inningsOver || matchOver
+                                  }
+                                  onClick={() => applyRunOutWithRuns(r)}
+                                  className="rounded-2xl bg-red-700 px-3 py-3 text-sm font-black text-white disabled:opacity-35"
+                                >
+                                  {r}+RO
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                         <div className="mt-3 flex gap-2">
                           <button
                             onClick={submitWicket}
-                            className="rounded-2xl bg-rose-600 text-white px-4 py-3 font-black"
+                            className="rounded-2xl bg-red-700 text-white px-4 py-3 font-black"
                           >
-                            Add wicket
+                            {wicketType === "run_out"
+                              ? "0 + Run out"
+                              : "Add wicket"}
                           </button>
                           <button
                             onClick={() => setWicketPanelOpen(false)}
@@ -2057,7 +2463,8 @@ useEffect(() => {
                           publicMode ||
                           inningsOver ||
                           matchOver ||
-                          babyDecisionPending
+                          babyDecisionPending ||
+                          !currentInnings.bowler
                         }
                         onClick={(r) => applyScore("bye", r)}
                       />
@@ -2071,7 +2478,8 @@ useEffect(() => {
                           publicMode ||
                           inningsOver ||
                           matchOver ||
-                          babyDecisionPending
+                          babyDecisionPending ||
+                          !currentInnings.bowler
                         }
                         onClick={(r) => applyScore("legBye", r)}
                       />
@@ -2080,7 +2488,7 @@ useEffect(() => {
                       <button
                         disabled={!history.length || publicMode}
                         onClick={undo}
-                        className="rounded-2xl bg-slate-100 px-4 py-3 font-bold flex items-center gap-2"
+                        className="rounded-2xl bg-white px-4 py-3 font-bold flex items-center gap-2"
                       >
                         <RotateCcw size={17} /> Undo
                       </button>
@@ -2088,7 +2496,7 @@ useEffect(() => {
                         <button
                           disabled={publicMode}
                           onClick={callBabyOver}
-                          className="rounded-2xl bg-pink-500 text-white px-4 py-3 font-black flex items-center gap-2"
+                          className="rounded-2xl bg-green-950 text-white px-4 py-3 font-black flex items-center gap-2"
                         >
                           <Baby size={17} /> Call baby over
                         </button>
@@ -2099,7 +2507,7 @@ useEffect(() => {
                           <button
                             disabled={publicMode}
                             onClick={declareInnings}
-                            className="rounded-2xl bg-orange-500 text-white px-4 py-3 font-black"
+                            className="rounded-2xl bg-green-900 text-white px-4 py-3 font-black"
                           >
                             Declare
                           </button>
@@ -2108,18 +2516,18 @@ useEffect(() => {
                         <button
                           disabled={publicMode}
                           onClick={endMatch}
-                          className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-bold"
+                          className="rounded-2xl bg-green-950 text-white px-4 py-3 font-bold"
                         >
                           End match
                         </button>
                       )}
                     </div>
                   </div>
-                  <aside className="rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-200">
+                  <aside className="rounded-3xl bg-white p-4 ring-1 ring-green-100">
                     <h3 className="font-black text-lg">This over</h3>
                     <div className="mt-3 flex flex-wrap gap-2">
                       {currentInnings.currentOverEvents.length === 0 ? (
-                        <span className="text-sm text-slate-500">New over</span>
+                        <span className="text-sm text-green-700">New over</span>
                       ) : (
                         currentInnings.currentOverEvents.map((e) => (
                           <span
@@ -2158,7 +2566,7 @@ useEffect(() => {
               {tab === "stats" && (
                 <div className="mt-5 space-y-4">
                   <select
-                    className="w-full rounded-2xl border border-slate-200 p-3 bg-white"
+                    className="w-full rounded-2xl border border-green-100 p-3 bg-white"
                     value={safeScorecardIndex}
                     onChange={(e) =>
                       setSelectedScorecardInningsIndex(Number(e.target.value))
@@ -2190,13 +2598,13 @@ useEffect(() => {
                   {currentInnings.timeline.map((e) => (
                     <div
                       key={e.id}
-                      className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200 flex items-center justify-between gap-3"
+                      className="rounded-2xl bg-white p-4 ring-1 ring-green-100 flex items-center justify-between gap-3"
                     >
                       <div>
                         <p className="font-black">
                           {e.ball} · {scoreText(e)} by {e.striker}
                         </p>
-                        <p className="text-sm text-slate-500">
+                        <p className="text-sm text-green-700">
                           Bowler: {e.bowler}
                           {e.wicketType
                             ? ` · ${getWicketMeta(e.wicketType).label}${e.fielder ? ` by ${e.fielder}` : ""}`
@@ -2216,18 +2624,20 @@ useEffect(() => {
                 <div className="mt-5 space-y-5">
                   <button
                     onClick={copyMatchSummary}
-                    className="rounded-2xl bg-slate-950 text-white px-4 py-3 font-black"
+                    className="rounded-2xl bg-green-950 text-white px-4 py-3 font-black"
                   >
                     {copied ? "Copied summary" : "Copy match summary"}
                   </button>
 
                   {matchOver && (
-                    <div className="rounded-3xl bg-emerald-50 p-5 ring-1 ring-emerald-200 text-emerald-900">
+                    <div className="rounded-3xl bg-green-50 p-5 ring-1 ring-green-800 text-white">
                       <p className="text-sm font-bold">Result</p>
                       <h3 className="text-2xl font-black mt-1">{resultText}</h3>
                       {getAutoManOfMatch() && (
-                        <div className="mt-4 rounded-2xl bg-white/70 p-4 ring-1 ring-emerald-200">
-                          <p className="text-sm font-bold">Auto Man of the Match</p>
+                        <div className="mt-4 rounded-2xl bg-white/70 p-4 ring-1 ring-green-800">
+                          <p className="text-sm font-bold">
+                            Auto Man of the Match
+                          </p>
                           <p className="mt-1 text-xl font-black">
                             🏆 {getAutoManOfMatch().name}
                           </p>
@@ -2242,9 +2652,9 @@ useEffect(() => {
                     {match.innings.map((inn, idx) => (
                       <div
                         key={inn.id}
-                        className="rounded-3xl bg-slate-50 p-5 ring-1 ring-slate-200"
+                        className="rounded-3xl bg-white p-5 ring-1 ring-green-100"
                       >
-                        <p className="text-sm font-bold text-slate-500">
+                        <p className="text-sm font-bold text-green-700">
                           Innings {idx + 1}
                           {inn.declared ? " · declared" : ""}
                         </p>
@@ -2254,7 +2664,7 @@ useEffect(() => {
                         <p className="text-4xl font-black mt-3">
                           {inn.runs}/{inn.wickets}
                         </p>
-                        <p className="text-slate-500 mt-1">
+                        <p className="text-green-700 mt-1">
                           {inningsOversText(inn)} overs · RR{" "}
                           {rr(inn.runs, inn.balls)}
                         </p>
@@ -2266,7 +2676,7 @@ useEffect(() => {
             </div>
           </section>
           <aside className="space-y-5">
-            <div className="rounded-[2rem] bg-slate-950 text-white p-5">
+            <div className="rounded-[2rem] bg-green-950 text-white p-5">
               <h2 className="text-xl font-black flex items-center gap-2">
                 <BarChart3 /> Match Board
               </h2>
@@ -2277,11 +2687,11 @@ useEffect(() => {
                       <p className="font-bold">{match.teams[id].name}</p>
                       <p className="font-black">{teamTotal(match, id)}</p>
                     </div>
-                    <p className="text-xs text-slate-400 mt-1">
+                    <p className="text-xs text-green-200 mt-1">
                       C: {match.teams[id].players[0]?.name || "—"} · VC:{" "}
                       {match.teams[id].players[1]?.name || "—"}
                     </p>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-green-200">
                       Wickets {getWicketLimitForTeam(match, id)}
                       {hasExtraWicket(match, id) ? " (extra)" : ""}
                     </p>
@@ -2290,17 +2700,17 @@ useEffect(() => {
               </div>
               <div className="mt-4 rounded-3xl bg-white/10 p-4">
                 <h3 className="font-black">Rules</h3>
-                <p className="text-sm text-slate-300">
+                <p className="text-sm text-green-100">
                   Format:{" "}
                   {match.format === "test"
                     ? "Test / double innings"
                     : "Limited overs"}
                 </p>
-                <p className="text-sm text-slate-300">
+                <p className="text-sm text-green-100">
                   Follow-on:{" "}
                   {match.followOnEnforced ? "Enforced" : "Not enforced"}
                 </p>
-                <p className="text-sm text-slate-300">
+                <p className="text-sm text-green-100">
                   Baby overs:{" "}
                   {match.rules.babyOversAllowed
                     ? `${match.rules.babyOversPerInnings} per innings`
@@ -2309,13 +2719,13 @@ useEffect(() => {
               </div>
               <button
                 onClick={clearSavedMatch}
-                className="mt-4 w-full rounded-2xl bg-rose-500 text-white px-4 py-3 font-black"
+                className="mt-4 w-full rounded-2xl bg-red-700 text-white px-4 py-3 font-black"
               >
                 Clear saved match
               </button>
               <button
                 onClick={resetToSetup}
-                className="mt-3 w-full rounded-2xl bg-white text-slate-950 px-4 py-3 font-black"
+                className="mt-3 w-full rounded-2xl bg-white text-green-950 px-4 py-3 font-black"
               >
                 New match setup
               </button>
