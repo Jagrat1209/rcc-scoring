@@ -16,8 +16,6 @@ import {
   Settings2,
   UserPlus,
   Trash2,
-  Moon,
-  Sun,
   Baby,
   Flag,
 } from "lucide-react";
@@ -284,12 +282,12 @@ function scoreText(e) {
 }
 function eventChipStyle(e) {
   if (["wicket", "runout"].includes(e.type))
-    return "bg-red-50 text-red-700 ring-red-200";
+    return "bg-[#C1121F]/15 text-[#FF5A66] ring-rose-200";
   if (["wd", "nb", "bye", "legBye"].includes(e.type))
-    return "bg-white text-green-900 ring-green-100";
-  if (e.runs === 6) return "bg-blue-950 text-white ring-blue-900";
-  if (e.runs === 4) return "bg-sky-100 text-sky-900 ring-sky-200";
-  return "bg-white text-green-900 ring-green-100";
+    return "bg-[#FFB020]/15 text-[#FFB020] ring-[#FFB020]/30";
+  if (e.runs === 6) return "bg-[#00C2A8]/15 text-[#00E0C4] ring-[#00C2A8]/30";
+  if (e.runs === 4) return "bg-[#38BDF8]/15 text-[#7DD3FC] ring-[#38BDF8]/30";
+  return "bg-[#242424] text-[#A3A3A3] ring-[#2F3338]";
 }
 function movePlayerBetweenLists(lists, playerId, targetList) {
   const next = structuredClone(lists);
@@ -320,14 +318,14 @@ function PlayerCard({ player, from, onMove, roleLabel = "" }) {
     <div
       draggable
       onDragStart={(e) => e.dataTransfer.setData("playerId", player.id)}
-      className="rounded-2xl bg-green-950/70 px-3 py-3 text-white ring-1 ring-white/10 shadow-sm"
+      className="rounded-2xl bg-[#181818] px-3 py-3 text-white ring-1 ring-[#2F3338] shadow-sm"
     >
       <div className="flex items-center gap-2 min-w-0">
-        <GripVertical size={16} className="text-green-200" />
+        <GripVertical size={16} className="text-[#8F8F8F]" />
         <span className="font-bold truncate">{player.name}</span>
         {roleLabel && (
           <span
-            className={`rounded-full px-2 py-0.5 text-[10px] font-black ${roleLabel === "C" ? "bg-green-100" : "bg-sky-300"} text-green-950`}
+            className={`rounded-full px-2 py-0.5 text-[10px] font-black ${roleLabel === "C" ? "bg-amber-300" : "bg-sky-300"} text-[#F5F5F5]`}
           >
             {roleLabel}
           </span>
@@ -338,7 +336,7 @@ function PlayerCard({ player, from, onMove, roleLabel = "" }) {
           type="button"
           disabled={from === "a"}
           onClick={() => onMove(player.id, "a")}
-          className="rounded-xl bg-green-900 px-2 py-2 text-xs font-black text-green-950 disabled:opacity-30"
+          className="rounded-xl bg-[#00C2A8] px-2 py-2 text-xs font-black text-[#F5F5F5] disabled:opacity-30"
         >
           Team A
         </button>
@@ -346,7 +344,7 @@ function PlayerCard({ player, from, onMove, roleLabel = "" }) {
           type="button"
           disabled={from === "b"}
           onClick={() => onMove(player.id, "b")}
-          className="rounded-xl bg-white px-2 py-2 text-xs font-black text-green-950 ring-1 ring-green-200 disabled:opacity-30"
+          className="rounded-xl bg-amber-400 px-2 py-2 text-xs font-black text-[#F5F5F5] disabled:opacity-30"
         >
           Team B
         </button>
@@ -354,7 +352,7 @@ function PlayerCard({ player, from, onMove, roleLabel = "" }) {
           type="button"
           disabled={from === "pool"}
           onClick={() => onMove(player.id, "pool")}
-          className="rounded-xl bg-white/15 px-2 py-2 text-xs font-black disabled:opacity-30"
+          className="rounded-xl bg-[#2A2A2A] px-2 py-2 text-xs font-black disabled:opacity-30"
         >
           Pool
         </button>
@@ -364,7 +362,7 @@ function PlayerCard({ player, from, onMove, roleLabel = "" }) {
 }
 function RuleCheck({ checked, onChange, title, desc }) {
   return (
-    <label className="flex items-start gap-3 rounded-2xl bg-white/10 p-4 ring-1 ring-white/10 cursor-pointer hover:bg-white/15">
+    <label className="flex items-start gap-3 rounded-2xl bg-[#242424] p-4 ring-1 ring-[#2F3338] cursor-pointer hover:bg-[#2A2A2A]">
       <input
         type="checkbox"
         className="mt-1 accent-emerald-400"
@@ -387,10 +385,10 @@ function TeamDrop({ name, setName, subtitle, players, teamKey, onMove }) {
         const id = e.dataTransfer.getData("playerId");
         if (id) onMove(id, teamKey);
       }}
-      className="rounded-3xl bg-white/10 ring-1 ring-white/15 p-4 min-h-72"
+      className="rounded-3xl bg-[#242424] ring-1 ring-[#2F3338] p-4 min-h-72"
     >
       <input
-        className="w-full rounded-2xl bg-green-950/70 border border-white/10 p-2 text-xl font-black outline-none"
+        className="w-full rounded-2xl bg-[#181818] border border-[#2F3338] p-2 text-xl font-black outline-none"
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
@@ -400,7 +398,7 @@ function TeamDrop({ name, setName, subtitle, players, teamKey, onMove }) {
       </p>
       <div className="mt-4 space-y-2">
         {players.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-white/20 p-5 text-center text-green-200 text-sm">
+          <div className="rounded-2xl border border-dashed border-[#3A3A3A] p-5 text-center text-[#8F8F8F] text-sm">
             Drag players here
           </div>
         ) : (
@@ -420,7 +418,7 @@ function TeamDrop({ name, setName, subtitle, players, teamKey, onMove }) {
 }
 function ScoringExtras({ title, buttons, prefix, disabled, onClick }) {
   return (
-    <div className="mt-4 rounded-3xl bg-white p-4 ring-1 ring-green-100">
+    <div className="mt-4 rounded-3xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338]">
       <h3 className="font-black mb-3">{title}</h3>
       <div className="grid grid-cols-3 md:grid-cols-6 gap-2">
         {buttons.map((r) => (
@@ -428,7 +426,7 @@ function ScoringExtras({ title, buttons, prefix, disabled, onClick }) {
             key={r}
             disabled={disabled}
             onClick={() => onClick(r)}
-            className="rounded-2xl bg-white text-green-950 px-3 py-3 font-black ring-1 ring-green-200 hover:bg-green-50 disabled:opacity-35"
+            className="rounded-2xl bg-[#2D9CDB] text-white px-3 py-3 font-black hover:bg-[#46B7F3] disabled:opacity-35"
           >
             {prefix === "Nb" ? (r ? `Nb+${r}` : "Nb") : `${prefix}+${r}`}
           </button>
@@ -440,12 +438,12 @@ function ScoringExtras({ title, buttons, prefix, disabled, onClick }) {
 function StatsTable({ title, type, data }) {
   const rows = Object.entries(data || {});
   return (
-    <div className="rounded-3xl bg-white p-4 ring-1 ring-green-100 overflow-auto">
+    <div className="rounded-3xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338] overflow-auto">
       <h3 className="font-black text-lg mb-3">{title}</h3>
       <table className="w-full text-sm">
         <thead>
           {type === "bat" ? (
-            <tr className="text-left text-green-700 border-b border-green-100">
+            <tr className="text-left text-[#A3A3A3] border-b border-[#2F3338]">
               <th className="py-2">Batter</th>
               <th>How out</th>
               <th>R</th>
@@ -455,7 +453,7 @@ function StatsTable({ title, type, data }) {
               <th>SR</th>
             </tr>
           ) : (
-            <tr className="text-left text-green-700 border-b border-green-100">
+            <tr className="text-left text-[#A3A3A3] border-b border-[#2F3338]">
               <th className="py-2">Bowler</th>
               <th>O</th>
               <th>R</th>
@@ -470,14 +468,14 @@ function StatsTable({ title, type, data }) {
             type === "bat" ? (
               <tr
                 key={name}
-                className="border-b border-green-100/70 last:border-none"
+                className="border-b border-[#2F3338]/70 last:border-none"
               >
                 <td className="py-2 font-bold">
                   {name}
                   {s.extra ? " (extra)" : ""}
                   {s.out ? "" : "*"}
                 </td>
-                <td className="pr-3 text-green-800">
+                <td className="pr-3 text-[#B5B5B5]">
                   {s.out
                     ? s.dismissal || "out"
                     : s.extra
@@ -493,7 +491,7 @@ function StatsTable({ title, type, data }) {
             ) : (
               <tr
                 key={name}
-                className="border-b border-green-100/70 last:border-none"
+                className="border-b border-[#2F3338]/70 last:border-none"
               >
                 <td className="py-2 font-bold">{name}</td>
                 <td>{ballsToOvers(s.balls)}</td>
@@ -571,7 +569,7 @@ export default function ModernCricketScoringApp() {
   const [screen, setScreen] = useState("setup");
   const [copied, setCopied] = useState(false);
   const [tab, setTab] = useState("score");
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode] = useState(true);
   const [newPlayer, setNewPlayer] = useState("");
   const [teamBank, setTeamBank] = useState([]);
   const [wicketPanelOpen, setWicketPanelOpen] = useState(false);
@@ -1521,8 +1519,8 @@ export default function ModernCricketScoringApp() {
 
   if (ENABLE_AUTH && authLoading) {
     return (
-      <div className="min-h-screen bg-green-950 text-white flex items-center justify-center p-6">
-        <div className="rounded-3xl bg-white/10 p-6 ring-1 ring-white/15">
+      <div className="min-h-screen bg-[#181818] text-[#F5F5F5] flex items-center justify-center p-6">
+        <div className="rounded-3xl bg-[#242424] p-6 ring-1 ring-[#2F3338]">
           <p className="text-xl font-black">Loading RCC Scoring...</p>
         </div>
       </div>
@@ -1531,21 +1529,21 @@ export default function ModernCricketScoringApp() {
 
   if (ENABLE_AUTH && !session && queryMode !== "public") {
     return (
-      <div className="min-h-screen bg-green-950 text-white flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-3xl bg-white/10 p-6 ring-1 ring-white/15 shadow-2xl">
-          <div className="inline-flex items-center gap-2 rounded-full bg-green-900 text-green-950 px-4 py-2 text-sm font-black">
+      <div className="min-h-screen bg-[#181818] text-[#F5F5F5] flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-3xl bg-[#242424] p-6 ring-1 ring-[#2F3338] shadow-2xl">
+          <div className="inline-flex items-center gap-2 rounded-full bg-[#00C2A8] text-[#06110F] px-4 py-2 text-sm font-black">
             {APP_NAME} · {APP_VERSION}
           </div>
 
           <h1 className="mt-5 text-4xl font-black">Sign in to score</h1>
-          <p className="mt-3 text-green-100">
+          <p className="mt-3 text-[#B5B5B5]">
             Use your Google account to access scorer mode. Public viewer links
             will stay read-only later.
           </p>
 
           <button
             onClick={signInWithGoogle}
-            className="mt-6 w-full rounded-2xl bg-white text-green-950 px-5 py-4 font-black hover:bg-white"
+            className="mt-6 w-full rounded-2xl bg-[#F5F5F5] text-[#121212] px-5 py-4 font-black hover:bg-[#242424]"
           >
             Continue with Google
           </button>
@@ -1553,13 +1551,9 @@ export default function ModernCricketScoringApp() {
       </div>
     );
   }
-  const setupRoot = darkMode
-    ? "min-h-screen bg-green-950 text-white p-4 md:p-8"
-    : "min-h-screen bg-white text-green-950 p-4 md:p-8";
-  const setupPanel = darkMode
-    ? "rounded-3xl bg-white/10 ring-1 ring-white/15 backdrop-blur p-5 shadow-2xl"
-    : "rounded-3xl bg-white ring-1 ring-green-100 p-5 shadow-sm";
-  const setupMuted = darkMode ? "text-green-100" : "text-green-800";
+  const setupRoot = "rcc-dark min-h-screen bg-[#121212] text-[#F5F5F5] p-4 md:p-8";
+  const setupPanel = "rounded-3xl bg-[#1E1E1E] ring-1 ring-[#2F3338] backdrop-blur p-5 shadow-2xl";
+  const setupMuted = "text-[#A3A3A3]";
 
   if (screen === "setup")
     return (
@@ -1570,20 +1564,13 @@ export default function ModernCricketScoringApp() {
             animate={{ opacity: 1, y: 0 }}
             className="mb-8"
           >
-            <div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-green-950 text-white ring-1 ring-green-800">
+            <div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-[#00C2A8]/15 text-[#00E0C4] ring-1 ring-[#00C2A8]/30">
               <Zap size={16} /> {APP_NAME} · {APP_VERSION}
             </div>
             <div className="mt-5 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
               <h1 className="text-4xl md:text-6xl font-black tracking-tight">
                 {APP_NAME}
               </h1>
-              <button
-                onClick={() => setDarkMode(!darkMode)}
-                className="rounded-2xl bg-green-950 text-white px-4 py-3 font-black flex items-center gap-2"
-              >
-                {darkMode ? <Sun size={18} /> : <Moon size={18} />}{" "}
-                {darkMode ? "Light mode" : "Dark mode"}
-              </button>
             </div>
             <p className={`mt-3 max-w-3xl text-lg ${setupMuted}`}>
               Build teams by dragging players, choose match rules, then score
@@ -1591,12 +1578,12 @@ export default function ModernCricketScoringApp() {
             </p>
             {session?.user?.email && (
               <div className="mt-4 flex flex-wrap items-center gap-3">
-                <span className="rounded-2xl bg-green-950 text-white px-4 py-2 text-sm font-black">
+                <span className="rounded-2xl bg-[#00C2A8]/15 text-[#00E0C4] px-4 py-2 text-sm font-black">
                   Logged in as {session.user.email}
                 </span>
                 <button
                   onClick={signOut}
-                  className="rounded-2xl bg-red-50 text-red-800 px-4 py-2 text-sm font-black hover:bg-red-100"
+                  className="rounded-2xl bg-rose-100 text-rose-800 px-4 py-2 text-sm font-black hover:bg-rose-200"
                 >
                   Sign out
                 </button>
@@ -1612,7 +1599,7 @@ export default function ModernCricketScoringApp() {
                 <label className="md:col-span-2">
                   <span className={`text-sm ${setupMuted}`}>Match name</span>
                   <input
-                    className="mt-1 w-full rounded-2xl border border-green-100 p-3 outline-none"
+                    className="mt-1 w-full rounded-2xl border border-[#2F3338] p-3 outline-none"
                     placeholder="Match name (you can put the date here)"
                     value={config.matchName}
                     onChange={(e) =>
@@ -1628,7 +1615,7 @@ export default function ModernCricketScoringApp() {
                     <button
                       key={key}
                       onClick={() => setConfig({ ...config, format: key })}
-                      className={`rounded-2xl p-3 font-semibold ring-1 ${config.format === key ? "bg-green-900 text-green-950" : "bg-white"}`}
+                      className={`rounded-2xl p-3 font-semibold ring-1 ${config.format === key ? "bg-[#00C2A8] text-[#06110F]" : "bg-[#242424]"}`}
                     >
                       {label}
                     </button>
@@ -1642,7 +1629,7 @@ export default function ModernCricketScoringApp() {
                     type="number"
                     min="1"
                     disabled={config.format === "test"}
-                    className="mt-1 w-full rounded-2xl border border-green-100 p-3 outline-none disabled:opacity-40"
+                    className="mt-1 w-full rounded-2xl border border-[#2F3338] p-3 outline-none disabled:opacity-40"
                     value={config.overs}
                     onChange={(e) =>
                       setConfig({ ...config, overs: Number(e.target.value) })
@@ -1657,7 +1644,7 @@ export default function ModernCricketScoringApp() {
                     type="number"
                     min="0"
                     disabled={config.format === "test"}
-                    className="mt-1 w-full rounded-2xl border border-green-100 p-3 outline-none disabled:opacity-40"
+                    className="mt-1 w-full rounded-2xl border border-[#2F3338] p-3 outline-none disabled:opacity-40"
                     value={config.powerplayOvers}
                     onChange={(e) =>
                       setConfig({
@@ -1667,16 +1654,16 @@ export default function ModernCricketScoringApp() {
                     }
                   />
                 </label>
-                <div className="rounded-2xl bg-white p-4 ring-1 ring-green-100">
+                <div className="rounded-2xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338]">
                   <p className={`text-sm ${setupMuted}`}>Toss decision</p>
                   <p className="font-black mt-1">After Start Match</p>
                 </div>
-                <div className="rounded-2xl bg-white p-4 ring-1 ring-green-100">
+                <div className="rounded-2xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338]">
                   <p className={`text-sm ${setupMuted}`}>Wickets</p>
                   <p className="font-black mt-1">Auto from team size + LMS</p>
                 </div>
               </div>
-              <div className="mt-6 rounded-3xl bg-green-950/80 text-white p-4">
+              <div className="mt-6 rounded-3xl bg-[#181818] text-white p-4">
                 <h3 className="text-lg font-black flex items-center gap-2">
                   <Settings2 size={19} /> Match Rules
                 </h3>
@@ -1725,7 +1712,7 @@ export default function ModernCricketScoringApp() {
                     title="Baby overs allowed"
                     desc="On by default."
                   />
-                  <label className="rounded-2xl bg-white/10 p-4 ring-1 ring-white/10">
+                  <label className="rounded-2xl bg-[#242424] p-4 ring-1 ring-[#2F3338]">
                     <span className="font-black block">
                       Baby overs per innings
                     </span>
@@ -1733,7 +1720,7 @@ export default function ModernCricketScoringApp() {
                       type="number"
                       min="1"
                       disabled={!config.rules.babyOversAllowed}
-                      className="mt-2 w-full rounded-2xl bg-green-950 border border-white/10 p-3"
+                      className="mt-2 w-full rounded-2xl bg-[#181818] border border-[#2F3338] p-3"
                       value={config.rules.babyOversPerInnings}
                       onChange={(e) =>
                         setConfig({
@@ -1748,20 +1735,20 @@ export default function ModernCricketScoringApp() {
                   </label>
                 </div>
               </div>
-              <div className="mt-6 rounded-3xl bg-white p-4 ring-1 ring-green-100">
+              <div className="mt-6 rounded-3xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338]">
                 <h3 className="text-lg font-black flex items-center gap-2">
                   <UserPlus size={19} /> Add Players
                 </h3>
                 <textarea
                   rows={2}
-                  className="mt-3 w-full rounded-2xl border border-green-100 p-3"
+                  className="mt-3 w-full rounded-2xl border border-[#2F3338] p-3"
                   placeholder="Example: Aman, Rohan, Dev"
                   value={newPlayer}
                   onChange={(e) => setNewPlayer(e.target.value)}
                 />
                 <button
                   onClick={addBulkPlayers}
-                  className="mt-2 rounded-2xl bg-green-900 text-green-950 px-4 py-3 font-black"
+                  className="mt-2 rounded-2xl bg-[#00C2A8] text-[#06110F] px-4 py-3 font-black"
                 >
                   Add all
                 </button>
@@ -1776,7 +1763,7 @@ export default function ModernCricketScoringApp() {
                     const id = e.dataTransfer.getData("playerId");
                     if (id) movePlayer(id, "pool");
                   }}
-                  className="rounded-3xl bg-white/10 ring-1 ring-white/15 p-4 min-h-72"
+                  className="rounded-3xl bg-[#242424] ring-1 ring-[#2F3338] p-4 min-h-72"
                 >
                   <h3 className="font-black text-xl flex items-center gap-2">
                     <Users /> Player Pool
@@ -1816,7 +1803,7 @@ export default function ModernCricketScoringApp() {
                       <ShieldCheck /> Ready?
                     </h2>
                     {!canStart && (
-                      <p className="mt-2 text-red-700 font-bold">
+                      <p className="mt-2 text-amber-500 font-bold">
                         Add at least one player to both teams.
                       </p>
                     )}
@@ -1825,7 +1812,7 @@ export default function ModernCricketScoringApp() {
                     <button
                       onClick={startMatch}
                       disabled={!canStart}
-                      className="rounded-2xl bg-green-900 text-green-950 px-6 py-4 font-black disabled:opacity-40 flex items-center gap-2"
+                      className="rounded-2xl bg-[#00C2A8] text-[#06110F] px-6 py-4 font-black disabled:opacity-40 flex items-center gap-2"
                     >
                       <Play size={18} /> Start Match
                     </button>
@@ -1833,7 +1820,7 @@ export default function ModernCricketScoringApp() {
                       onClick={() =>
                         setPlayerLists((l) => ({ ...l, pool: [] }))
                       }
-                      className="rounded-2xl bg-white px-4 py-4 font-bold flex items-center gap-2"
+                      className="rounded-2xl bg-[#242424] px-4 py-4 font-bold flex items-center gap-2"
                     >
                       <Trash2 size={18} /> Clear pool
                     </button>
@@ -1852,7 +1839,7 @@ export default function ModernCricketScoringApp() {
     return (
       <div className={setupRoot}>
         <div className="max-w-5xl mx-auto">
-          <div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-green-950 text-white ring-1 ring-green-800">
+          <div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-[#00C2A8]/15 text-[#00E0C4] ring-1 ring-[#00C2A8]/30">
             <Trophy size={16} /> Innings {match.currentInningsIndex + 1} setup ·{" "}
             {APP_VERSION}
           </div>
@@ -1876,7 +1863,7 @@ export default function ModernCricketScoringApp() {
                       onClick={() =>
                         setInningsSetupForm((f) => ({ ...f, striker: p.name }))
                       }
-                      className={`rounded-2xl px-3 py-3 text-sm font-black disabled:opacity-30 ${inningsSetupForm.striker === p.name ? "bg-green-900 text-green-950" : "bg-white text-green-950"}`}
+                      className={`rounded-2xl px-3 py-3 text-sm font-black disabled:opacity-30 ${inningsSetupForm.striker === p.name ? "bg-[#00C2A8] text-[#06110F]" : "bg-[#242424] text-[#F5F5F5]"}`}
                     >
                       {p.name}
                     </button>
@@ -1897,7 +1884,7 @@ export default function ModernCricketScoringApp() {
                           nonStriker: p.name,
                         }))
                       }
-                      className={`rounded-2xl px-3 py-3 text-sm font-black disabled:opacity-30 ${inningsSetupForm.nonStriker === p.name ? "bg-green-900 text-green-950" : "bg-white text-green-950"}`}
+                      className={`rounded-2xl px-3 py-3 text-sm font-black disabled:opacity-30 ${inningsSetupForm.nonStriker === p.name ? "bg-[#00C2A8] text-[#06110F]" : "bg-[#242424] text-[#F5F5F5]"}`}
                     >
                       {p.name}
                     </button>
@@ -1914,7 +1901,7 @@ export default function ModernCricketScoringApp() {
                       onClick={() =>
                         setInningsSetupForm((f) => ({ ...f, bowler: p.name }))
                       }
-                      className={`rounded-2xl px-3 py-3 text-sm font-black ${inningsSetupForm.bowler === p.name ? "bg-white text-green-950" : "bg-white text-green-950"}`}
+                      className={`rounded-2xl px-3 py-3 text-sm font-black ${inningsSetupForm.bowler === p.name ? "bg-[#2D9CDB] text-white" : "bg-[#242424] text-[#F5F5F5]"}`}
                     >
                       {p.name}
                     </button>
@@ -1926,7 +1913,7 @@ export default function ModernCricketScoringApp() {
             <div className="mt-6 flex flex-wrap gap-3">
               <button
                 onClick={startInningsWithSelectedPlayers}
-                className="rounded-2xl bg-green-900 text-green-950 px-6 py-4 font-black flex items-center gap-2"
+                className="rounded-2xl bg-[#00C2A8] text-[#06110F] px-6 py-4 font-black flex items-center gap-2"
               >
                 <Play size={18} /> Start innings
               </button>
@@ -1934,7 +1921,7 @@ export default function ModernCricketScoringApp() {
                 onClick={() =>
                   setScreen(match.currentInningsIndex === 0 ? "toss" : "match")
                 }
-                className="rounded-2xl bg-white px-6 py-4 font-bold"
+                className="rounded-2xl bg-[#242424] px-6 py-4 font-bold"
               >
                 Back
               </button>
@@ -1949,7 +1936,7 @@ export default function ModernCricketScoringApp() {
     return (
       <div className={setupRoot}>
         <div className="max-w-5xl mx-auto">
-          <div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-green-950 text-white ring-1 ring-green-800">
+          <div className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm bg-[#00C2A8]/15 text-[#00E0C4] ring-1 ring-[#00C2A8]/30">
             <Trophy size={16} /> Toss / first innings decision · {APP_VERSION}
           </div>
           <div className="mt-6 grid lg:grid-cols-[1fr_.8fr] gap-5">
@@ -1968,7 +1955,7 @@ export default function ModernCricketScoringApp() {
                   <button
                     key={id}
                     onClick={() => setConfig({ ...config, battingFirst: id })}
-                    className={`rounded-3xl p-5 text-left font-black ring-1 ${config.battingFirst === id ? "bg-green-900 text-green-950" : "bg-white"}`}
+                    className={`rounded-3xl p-5 text-left font-black ring-1 ${config.battingFirst === id ? "bg-[#00C2A8] text-[#06110F]" : "bg-[#1E1E1E]"}`}
                   >
                     <span className="block text-2xl">{name}</span>
                     <span className="text-sm opacity-75">Bat first</span>
@@ -1978,13 +1965,13 @@ export default function ModernCricketScoringApp() {
               <div className="mt-6 flex gap-3">
                 <button
                   onClick={confirmTossAndStartMatch}
-                  className="rounded-2xl bg-green-900 text-green-950 px-6 py-4 font-black flex items-center gap-2"
+                  className="rounded-2xl bg-[#00C2A8] text-[#06110F] px-6 py-4 font-black flex items-center gap-2"
                 >
                   <Play size={18} /> Start scoring
                 </button>
                 <button
                   onClick={() => setScreen("setup")}
-                  className="rounded-2xl bg-white px-6 py-4 font-bold"
+                  className="rounded-2xl bg-[#242424] px-6 py-4 font-bold"
                 >
                   Back
                 </button>
@@ -2024,38 +2011,58 @@ export default function ModernCricketScoringApp() {
 
   return (
     <div
-      className={`${darkMode ? "rcc-dark " : ""}min-h-screen bg-white text-green-950 p-4 md:p-8`}
+      className="rcc-dark min-h-screen bg-[#121212] text-[#F5F5F5] p-4 md:p-8"
     >
-      <style>
-        {darkMode
-          ? `.rcc-dark{background:#052e24;color:#f8fafc}.rcc-dark .bg-white,.rcc-dark .bg-white,.rcc-dark .bg-white{background-color:#0b3d2e!important}.rcc-dark .text-green-950,.rcc-dark .text-green-900,.rcc-dark .text-green-800{color:#f8fafc!important}.rcc-dark .text-green-700{color:#cbd5e1!important}.rcc-dark .ring-green-100,.rcc-dark .border-green-100{border-color:#14532d!important;--tw-ring-color:#14532d!important}.rcc-dark select,.rcc-dark input{background:#052e24!important;color:#f8fafc!important}`
-          : ""}
-      </style>
+      <style>{`
+        .rcc-dark { background:#121212; color:#F5F5F5; }
+        .rcc-dark .bg-[#1E1E1E],
+        .rcc-dark .bg-[#1E1E1E],
+        .rcc-dark .bg-[#242424] { background-color:#1E1E1E !important; }
+        .rcc-dark .bg-[#181818] { background-color:#121212 !important; }
+        .rcc-dark .bg-[#181818]\/70,
+        .rcc-dark .bg-[#181818]\/80 { background-color:#181818 !important; }
+        .rcc-dark .text-[#F5F5F5],
+        .rcc-dark .text-[#F5F5F5],
+        .rcc-dark .text-slate-800,
+        .rcc-dark .text-[#D4D4D4],
+        .rcc-dark .text-[#B5B5B5] { color:#F5F5F5 !important; }
+        .rcc-dark .text-[#A3A3A3],
+        .rcc-dark .text-[#8F8F8F],
+        .rcc-dark .text-[#B5B5B5] { color:#A3A3A3 !important; }
+        .rcc-dark .ring-[#2F3338],
+        .rcc-dark .ring-white\/15,
+        .rcc-dark .ring-white\/10 { --tw-ring-color:#2F3338 !important; }
+        .rcc-dark .border-[#2F3338],
+        .rcc-dark .border-white\/10 { border-color:#2F3338 !important; }
+        .rcc-dark input,
+        .rcc-dark textarea,
+        .rcc-dark select { background:#181818 !important; color:#F5F5F5 !important; border-color:#2F3338 !important; }
+      `}</style>
       <div className="max-w-7xl mx-auto">
         <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-5">
           <div>
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="rounded-full bg-green-950 text-white px-3 py-1 font-semibold">
+              <span className="rounded-full bg-[#181818] text-[#F5F5F5] px-3 py-1 font-semibold">
                 {match.name}
               </span>
-              <span className="rounded-full bg-green-950 text-green-950 px-3 py-1 font-semibold">
+              <span className="rounded-full bg-[#00C2A8]/15 text-[#00E0C4] px-3 py-1 font-semibold">
                 {match.version}
               </span>
-              <span className="rounded-full bg-green-950 text-green-950 px-3 py-1 font-semibold">
+              <span className="rounded-full bg-[#00C2A8]/15 text-[#00E0C4] px-3 py-1 font-semibold">
                 Innings {match.currentInningsIndex + 1}/{maxInnings}
               </span>
               {currentInnings.declared && (
-                <span className="rounded-full bg-green-100 text-green-950 px-3 py-1 font-semibold">
+                <span className="rounded-full bg-[#F97316]/15 text-[#FDBA74] px-3 py-1 font-semibold">
                   Declared
                 </span>
               )}
               {match.followOnEnforced && (
-                <span className="rounded-full bg-green-100 text-green-950 px-3 py-1 font-semibold">
+                <span className="rounded-full bg-[#8B5CF6]/15 text-[#C4B5FD] px-3 py-1 font-semibold">
                   Follow-on
                 </span>
               )}
               {publicMode && (
-                <span className="rounded-full bg-sky-100 text-sky-800 px-3 py-1 font-semibold">
+                <span className="rounded-full bg-[#38BDF8]/15 text-[#7DD3FC] px-3 py-1 font-semibold">
                   Read-only
                 </span>
               )}
@@ -2066,29 +2073,22 @@ export default function ModernCricketScoringApp() {
           </div>
           <div className="flex gap-2">
             <button
-              onClick={() => setDarkMode(!darkMode)}
-              className="rounded-2xl bg-white px-4 py-3 font-bold ring-1 ring-green-100 flex items-center gap-2"
-            >
-              {darkMode ? <Sun size={17} /> : <Moon size={17} />}{" "}
-              {darkMode ? "Light" : "Dark"}
-            </button>
-            <button
               onClick={() => setPublicMode(!publicMode)}
-              className="rounded-2xl bg-white px-4 py-3 font-bold ring-1 ring-green-100 flex items-center gap-2"
+              className="rounded-2xl bg-[#1E1E1E] px-4 py-3 font-bold ring-1 ring-[#2F3338] flex items-center gap-2"
             >
               {publicMode ? <Lock size={17} /> : <Eye size={17} />}{" "}
               {publicMode ? "Scorer" : "Public"}
             </button>
             <button
               onClick={shareLink}
-              className="rounded-2xl bg-green-950 text-white px-4 py-3 font-bold flex items-center gap-2"
+              className="rounded-2xl bg-[#181818] text-[#F5F5F5] px-4 py-3 font-bold flex items-center gap-2"
             >
               <Share2 size={17} /> {copied ? "Copied" : "Share"}
             </button>
           </div>
         </header>
         {matchOver && (
-          <div className="mb-5 rounded-[2rem] bg-green-50 p-5 ring-1 ring-green-800 text-white">
+          <div className="mb-5 rounded-[2rem] bg-emerald-50 p-5 ring-1 ring-[#00C2A8]/30 text-emerald-900">
             <h2 className="text-2xl font-black flex items-center gap-2">
               <Flag /> Result
             </h2>
@@ -2097,10 +2097,10 @@ export default function ModernCricketScoringApp() {
         )}
         <main className="grid xl:grid-cols-[1fr_420px] gap-5">
           <section className="space-y-5">
-            <div className="sticky top-0 z-30 rounded-[2rem] bg-white/95 p-5 md:p-7 shadow-sm ring-1 ring-green-100 backdrop-blur">
+            <div className="sticky top-0 z-30 rounded-[2rem] bg-[#1E1E1E]/95 p-5 md:p-7 shadow-sm ring-1 ring-[#2F3338] backdrop-blur">
               <div className="grid md:grid-cols-[1fr_auto] gap-5 items-center">
                 <div>
-                  <p className="text-green-700 font-semibold">Batting now</p>
+                  <p className="text-[#A3A3A3] font-semibold">Batting now</p>
                   <div className="mt-2 flex flex-wrap items-end gap-3">
                     <h2 className="text-6xl md:text-8xl font-black tracking-tighter">
                       {currentInnings.runs}/{currentInnings.wickets}
@@ -2109,7 +2109,7 @@ export default function ModernCricketScoringApp() {
                       <p className="text-2xl font-black">
                         {inningsOversText(currentInnings)} overs
                       </p>
-                      <p className="text-green-700">
+                      <p className="text-[#A3A3A3]">
                         CRR {rr(currentInnings.runs, currentInnings.balls)}
                       </p>
                     </div>
@@ -2123,22 +2123,22 @@ export default function ModernCricketScoringApp() {
                     </p>
                   )}
                 </div>
-                <div className="rounded-3xl bg-green-950 text-white p-5">
-                  <p className="text-green-200 text-sm">Extras</p>
+                <div className="rounded-3xl bg-[#181818] text-[#F5F5F5] p-5">
+                  <p className="text-[#8F8F8F] text-sm">Extras</p>
                   <p className="text-xl font-black mt-1">
                     {currentInnings.extras.wd +
                       currentInnings.extras.nb +
                       currentInnings.extras.b +
                       currentInnings.extras.lb}
                   </p>
-                  <p className="text-green-200 text-sm">
+                  <p className="text-[#8F8F8F] text-sm">
                     Wd {currentInnings.extras.wd}, Nb {currentInnings.extras.nb}
                     , B {currentInnings.extras.b}, Lb {currentInnings.extras.lb}
                   </p>
                 </div>
               </div>
             </div>
-            <div className="rounded-[2rem] bg-white p-5 shadow-sm ring-1 ring-green-100">
+            <div className="rounded-[2rem] bg-[#1E1E1E] p-5 shadow-sm ring-1 ring-[#2F3338]">
               <div className="flex gap-2 overflow-x-auto pb-1">
                 {[
                   ["score", "Scoring"],
@@ -2149,7 +2149,7 @@ export default function ModernCricketScoringApp() {
                   <button
                     key={key}
                     onClick={() => setTab(key)}
-                    className={`rounded-2xl px-4 py-3 font-bold whitespace-nowrap ${tab === key ? "bg-green-950 text-white" : "bg-white text-green-900"}`}
+                    className={`rounded-2xl px-4 py-3 font-bold whitespace-nowrap ${tab === key ? "bg-[#181818] text-[#F5F5F5]" : "bg-[#242424] text-[#A3A3A3]"}`}
                   >
                     {label}
                   </button>
@@ -2175,22 +2175,22 @@ export default function ModernCricketScoringApp() {
                       ].map((card) => (
                         <div
                           key={card.label}
-                          className="rounded-3xl bg-white p-4 ring-1 ring-green-100"
+                          className="rounded-3xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338]"
                         >
-                          <p className="text-xs font-bold uppercase text-green-700">
+                          <p className="text-xs font-bold uppercase text-[#A3A3A3]">
                             {card.label}
                           </p>
                           <p className="mt-1 text-2xl font-black">
                             {card.name}
                           </p>
-                          <p className="text-sm font-semibold text-green-700">
+                          <p className="text-sm font-semibold text-[#A3A3A3]">
                             {card.line}
                           </p>
                         </div>
                       ))}
                     </div>
                     {!currentInnings.bowler && !inningsOver && !matchOver && (
-                      <div className="mb-4 rounded-3xl bg-white p-4 text-green-950 ring-1 ring-green-100">
+                      <div className="mb-4 rounded-3xl bg-amber-50 p-4 text-amber-900 ring-1 ring-amber-100">
                         <p className="font-black">
                           Choose bowler for this over
                         </p>
@@ -2204,7 +2204,7 @@ export default function ModernCricketScoringApp() {
                                   p.name
                               }
                               onClick={() => chooseNextBowler(p.name)}
-                              className="rounded-2xl bg-green-950 px-3 py-3 text-sm font-black text-white disabled:opacity-35"
+                              className="rounded-2xl bg-[#181818] px-3 py-3 text-sm font-black text-white disabled:opacity-35"
                             >
                               {p.name}
                               {currentInnings.lastCompletedOverBowler === p.name
@@ -2216,20 +2216,20 @@ export default function ModernCricketScoringApp() {
                       </div>
                     )}
                     {babyDecisionPending && (
-                      <div className="mb-4 rounded-2xl bg-white p-4 text-green-950 font-semibold ring-1 ring-green-100">
+                      <div className="mb-4 rounded-2xl bg-[#2A1520] p-4 text-[#FFB3D1] font-semibold ring-1 ring-[#E91E63]/30">
                         <p>Baby over has reached 3 legal balls.</p>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button
                             disabled={publicMode}
                             onClick={endBabyOver}
-                            className="rounded-2xl bg-green-950 text-white px-4 py-3 font-black"
+                            className="rounded-2xl bg-[#E91E63] text-white px-4 py-3 font-black"
                           >
                             Change bowler for remaining 3 balls
                           </button>
                           <button
                             disabled={publicMode}
                             onClick={makeBabyOverFull}
-                            className="rounded-2xl bg-green-950 text-white px-4 py-3 font-black"
+                            className="rounded-2xl bg-[#181818] text-[#F5F5F5] px-4 py-3 font-black"
                           >
                             Give full over to same bowler
                           </button>
@@ -2237,7 +2237,7 @@ export default function ModernCricketScoringApp() {
                       </div>
                     )}
                     {inningsOver && !matchOver && (
-                      <div className="mb-4 rounded-2xl bg-white p-4 text-green-950 font-semibold ring-1 ring-green-100">
+                      <div className="mb-4 rounded-2xl bg-amber-50 p-4 text-amber-900 font-semibold ring-1 ring-amber-100">
                         <p>
                           {currentInnings.declared
                             ? "Innings declared."
@@ -2250,7 +2250,7 @@ export default function ModernCricketScoringApp() {
                               onClick={() =>
                                 startNextInnings({ followOn: true })
                               }
-                              className="rounded-2xl bg-green-950 text-white px-4 py-3 font-black"
+                              className="rounded-2xl bg-[#7C3AED] text-white px-4 py-3 font-black"
                             >
                               Enforce follow-on
                             </button>
@@ -2259,7 +2259,7 @@ export default function ModernCricketScoringApp() {
                             <button
                               disabled={publicMode}
                               onClick={() => startNextInnings()}
-                              className="rounded-2xl bg-green-900 text-white px-4 py-3 font-black"
+                              className="rounded-2xl bg-emerald-600 text-white px-4 py-3 font-black"
                             >
                               Start next innings
                             </button>
@@ -2267,7 +2267,7 @@ export default function ModernCricketScoringApp() {
                           <button
                             disabled={publicMode}
                             onClick={endMatch}
-                            className="rounded-2xl bg-green-950 text-white px-4 py-3 font-black"
+                            className="rounded-2xl bg-[#181818] text-[#F5F5F5] px-4 py-3 font-black"
                           >
                             End match
                           </button>
@@ -2286,7 +2286,7 @@ export default function ModernCricketScoringApp() {
                             !currentInnings.bowler
                           }
                           onClick={() => applyScore("run", r)}
-                          className={`aspect-square rounded-3xl text-white text-3xl font-black shadow disabled:opacity-35 ${r === 6 ? "bg-blue-950" : r === 4 ? "bg-sky-400" : "bg-green-950"}`}
+                          className={`aspect-square rounded-3xl text-white text-3xl font-black shadow disabled:opacity-35 ${r === 6 ? "bg-[#1D4ED8]" : r === 4 ? "bg-[#38BDF8]" : "bg-[#181818]"}`}
                         >
                           {r === 0 ? "•" : r}
                         </button>
@@ -2300,7 +2300,7 @@ export default function ModernCricketScoringApp() {
                           !currentInnings.bowler
                         }
                         onClick={openWicketPanel}
-                        className="aspect-square rounded-3xl bg-red-700 text-white text-3xl font-black"
+                        className="aspect-square rounded-3xl bg-[#C1121F] text-white text-3xl font-black"
                       >
                         W
                       </button>
@@ -2313,19 +2313,19 @@ export default function ModernCricketScoringApp() {
                           !currentInnings.bowler
                         }
                         onClick={() => applyScore("wd", 0)}
-                        className="aspect-square rounded-3xl bg-white text-green-950 text-2xl font-black"
+                        className="aspect-square rounded-3xl bg-[#2D9CDB] text-white text-2xl font-black"
                       >
                         Wd
                       </button>
                     </div>
                     {wicketPanelOpen && (
-                      <div className="mt-4 rounded-3xl bg-red-50 p-4 ring-1 ring-red-100">
-                        <h3 className="font-black mb-3 text-red-900">
+                      <div className="mt-4 rounded-3xl bg-[#2A1719] p-4 ring-1 ring-[#C1121F]/30">
+                        <h3 className="font-black mb-3 text-[#FFB4BA]">
                           Wicket details
                         </h3>
                         <div className="grid md:grid-cols-2 gap-3">
                           <select
-                            className="rounded-2xl border border-red-200 p-3 bg-white"
+                            className="rounded-2xl border border-[#C1121F]/40 p-3 bg-[#1E1E1E]"
                             value={wicketType}
                             onChange={(e) => setWicketType(e.target.value)}
                           >
@@ -2339,7 +2339,7 @@ export default function ModernCricketScoringApp() {
                           </select>
                           {getWicketMeta(wicketType).needsFielder && (
                             <select
-                              className="rounded-2xl border border-red-200 p-3 bg-white"
+                              className="rounded-2xl border border-[#C1121F]/40 p-3 bg-[#1E1E1E]"
                               value={wicketFielder}
                               onChange={(e) => setWicketFielder(e.target.value)}
                             >
@@ -2357,14 +2357,14 @@ export default function ModernCricketScoringApp() {
                           )}
                         </div>
                         {wicketType === "run_out" && (
-                          <div className="mt-4 rounded-2xl bg-white p-3 ring-1 ring-red-100">
-                            <p className="text-sm font-black text-red-900">
+                          <div className="mt-4 rounded-2xl bg-[#1E1E1E] p-3 ring-1 ring-[#C1121F]/30">
+                            <p className="text-sm font-black text-[#FFB4BA]">
                               Who is out?
                             </p>
                             <div className="mt-2 grid grid-cols-2 gap-2">
                               <button
                                 onClick={() => setWicketOutBatter("striker")}
-                                className={`rounded-2xl px-3 py-3 text-sm font-black ${wicketOutBatter === "striker" ? "bg-red-700 text-white" : "bg-red-50 text-red-900"}`}
+                                className={`rounded-2xl px-3 py-3 text-sm font-black ${wicketOutBatter === "striker" ? "bg-[#C1121F] text-white" : "bg-rose-100 text-[#FFB4BA]"}`}
                               >
                                 Striker: {currentInnings.striker}
                               </button>
@@ -2373,7 +2373,7 @@ export default function ModernCricketScoringApp() {
                                   onClick={() =>
                                     setWicketOutBatter("nonStriker")
                                   }
-                                  className={`rounded-2xl px-3 py-3 text-sm font-black ${wicketOutBatter === "nonStriker" ? "bg-red-700 text-white" : "bg-red-50 text-red-900"}`}
+                                  className={`rounded-2xl px-3 py-3 text-sm font-black ${wicketOutBatter === "nonStriker" ? "bg-[#C1121F] text-white" : "bg-rose-100 text-[#FFB4BA]"}`}
                                 >
                                   Non-striker: {currentInnings.nonStriker}
                                 </button>
@@ -2382,8 +2382,8 @@ export default function ModernCricketScoringApp() {
                           </div>
                         )}
                         {wicketNeedsNextBatter() && (
-                          <div className="mt-4 rounded-2xl bg-white p-3 ring-1 ring-red-100">
-                            <p className="text-sm font-black text-red-900">
+                          <div className="mt-4 rounded-2xl bg-[#1E1E1E] p-3 ring-1 ring-[#C1121F]/30">
+                            <p className="text-sm font-black text-[#FFB4BA]">
                               Next batter
                             </p>
                             <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -2391,7 +2391,7 @@ export default function ModernCricketScoringApp() {
                                 <button
                                   key={p.id}
                                   onClick={() => setWicketNextBatter(p.name)}
-                                  className={`rounded-2xl px-3 py-3 text-sm font-black ${wicketNextBatter === p.name ? "bg-green-900 text-green-950" : "bg-white text-green-950"}`}
+                                  className={`rounded-2xl px-3 py-3 text-sm font-black ${wicketNextBatter === p.name ? "bg-[#00C2A8] text-[#F5F5F5]" : "bg-[#242424] text-[#F5F5F5]"}`}
                                 >
                                   {p.name}
                                 </button>
@@ -2400,11 +2400,11 @@ export default function ModernCricketScoringApp() {
                           </div>
                         )}
                         {wicketType === "run_out" && (
-                          <div className="mt-4 rounded-2xl bg-white p-3 ring-1 ring-red-100">
-                            <p className="text-sm font-black text-red-900">
+                          <div className="mt-4 rounded-2xl bg-[#1E1E1E] p-3 ring-1 ring-[#C1121F]/30">
+                            <p className="text-sm font-black text-[#FFB4BA]">
                               Run out with completed runs
                             </p>
-                            <p className="mt-1 text-xs text-red-700">
+                            <p className="mt-1 text-xs text-rose-700">
                               Choose who is out. Completed runs are added before
                               the wicket.
                             </p>
@@ -2416,7 +2416,7 @@ export default function ModernCricketScoringApp() {
                                     publicMode || inningsOver || matchOver
                                   }
                                   onClick={() => applyRunOutWithRuns(r)}
-                                  className="rounded-2xl bg-red-700 px-3 py-3 text-sm font-black text-white disabled:opacity-35"
+                                  className="rounded-2xl bg-[#C1121F] px-3 py-3 text-sm font-black text-white disabled:opacity-35"
                                 >
                                   {r}+RO
                                 </button>
@@ -2427,7 +2427,7 @@ export default function ModernCricketScoringApp() {
                         <div className="mt-3 flex gap-2">
                           <button
                             onClick={submitWicket}
-                            className="rounded-2xl bg-red-700 text-white px-4 py-3 font-black"
+                            className="rounded-2xl bg-[#C1121F] text-white px-4 py-3 font-black"
                           >
                             {wicketType === "run_out"
                               ? "0 + Run out"
@@ -2435,7 +2435,7 @@ export default function ModernCricketScoringApp() {
                           </button>
                           <button
                             onClick={() => setWicketPanelOpen(false)}
-                            className="rounded-2xl bg-white px-4 py-3 font-black"
+                            className="rounded-2xl bg-[#1E1E1E] px-4 py-3 font-black"
                           >
                             Cancel
                           </button>
@@ -2488,7 +2488,7 @@ export default function ModernCricketScoringApp() {
                       <button
                         disabled={!history.length || publicMode}
                         onClick={undo}
-                        className="rounded-2xl bg-white px-4 py-3 font-bold flex items-center gap-2"
+                        className="rounded-2xl bg-[#242424] px-4 py-3 font-bold flex items-center gap-2"
                       >
                         <RotateCcw size={17} /> Undo
                       </button>
@@ -2496,7 +2496,7 @@ export default function ModernCricketScoringApp() {
                         <button
                           disabled={publicMode}
                           onClick={callBabyOver}
-                          className="rounded-2xl bg-green-950 text-white px-4 py-3 font-black flex items-center gap-2"
+                          className="rounded-2xl bg-[#E91E63] text-white px-4 py-3 font-black flex items-center gap-2"
                         >
                           <Baby size={17} /> Call baby over
                         </button>
@@ -2507,7 +2507,7 @@ export default function ModernCricketScoringApp() {
                           <button
                             disabled={publicMode}
                             onClick={declareInnings}
-                            className="rounded-2xl bg-green-900 text-white px-4 py-3 font-black"
+                            className="rounded-2xl bg-[#F97316] text-white px-4 py-3 font-black"
                           >
                             Declare
                           </button>
@@ -2516,18 +2516,18 @@ export default function ModernCricketScoringApp() {
                         <button
                           disabled={publicMode}
                           onClick={endMatch}
-                          className="rounded-2xl bg-green-950 text-white px-4 py-3 font-bold"
+                          className="rounded-2xl bg-[#181818] text-[#F5F5F5] px-4 py-3 font-bold"
                         >
                           End match
                         </button>
                       )}
                     </div>
                   </div>
-                  <aside className="rounded-3xl bg-white p-4 ring-1 ring-green-100">
+                  <aside className="rounded-3xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338]">
                     <h3 className="font-black text-lg">This over</h3>
                     <div className="mt-3 flex flex-wrap gap-2">
                       {currentInnings.currentOverEvents.length === 0 ? (
-                        <span className="text-sm text-green-700">New over</span>
+                        <span className="text-sm text-[#A3A3A3]">New over</span>
                       ) : (
                         currentInnings.currentOverEvents.map((e) => (
                           <span
@@ -2566,7 +2566,7 @@ export default function ModernCricketScoringApp() {
               {tab === "stats" && (
                 <div className="mt-5 space-y-4">
                   <select
-                    className="w-full rounded-2xl border border-green-100 p-3 bg-white"
+                    className="w-full rounded-2xl border border-[#2F3338] p-3 bg-[#1E1E1E]"
                     value={safeScorecardIndex}
                     onChange={(e) =>
                       setSelectedScorecardInningsIndex(Number(e.target.value))
@@ -2598,13 +2598,13 @@ export default function ModernCricketScoringApp() {
                   {currentInnings.timeline.map((e) => (
                     <div
                       key={e.id}
-                      className="rounded-2xl bg-white p-4 ring-1 ring-green-100 flex items-center justify-between gap-3"
+                      className="rounded-2xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338] flex items-center justify-between gap-3"
                     >
                       <div>
                         <p className="font-black">
                           {e.ball} · {scoreText(e)} by {e.striker}
                         </p>
-                        <p className="text-sm text-green-700">
+                        <p className="text-sm text-[#A3A3A3]">
                           Bowler: {e.bowler}
                           {e.wicketType
                             ? ` · ${getWicketMeta(e.wicketType).label}${e.fielder ? ` by ${e.fielder}` : ""}`
@@ -2624,17 +2624,17 @@ export default function ModernCricketScoringApp() {
                 <div className="mt-5 space-y-5">
                   <button
                     onClick={copyMatchSummary}
-                    className="rounded-2xl bg-green-950 text-white px-4 py-3 font-black"
+                    className="rounded-2xl bg-[#181818] text-[#F5F5F5] px-4 py-3 font-black"
                   >
                     {copied ? "Copied summary" : "Copy match summary"}
                   </button>
 
                   {matchOver && (
-                    <div className="rounded-3xl bg-green-50 p-5 ring-1 ring-green-800 text-white">
+                    <div className="rounded-3xl bg-emerald-50 p-5 ring-1 ring-[#00C2A8]/30 text-emerald-900">
                       <p className="text-sm font-bold">Result</p>
                       <h3 className="text-2xl font-black mt-1">{resultText}</h3>
                       {getAutoManOfMatch() && (
-                        <div className="mt-4 rounded-2xl bg-white/70 p-4 ring-1 ring-green-800">
+                        <div className="mt-4 rounded-2xl bg-[#1E1E1E]/70 p-4 ring-1 ring-[#00C2A8]/30">
                           <p className="text-sm font-bold">
                             Auto Man of the Match
                           </p>
@@ -2652,9 +2652,9 @@ export default function ModernCricketScoringApp() {
                     {match.innings.map((inn, idx) => (
                       <div
                         key={inn.id}
-                        className="rounded-3xl bg-white p-5 ring-1 ring-green-100"
+                        className="rounded-3xl bg-[#1E1E1E] p-5 ring-1 ring-[#2F3338]"
                       >
-                        <p className="text-sm font-bold text-green-700">
+                        <p className="text-sm font-bold text-[#A3A3A3]">
                           Innings {idx + 1}
                           {inn.declared ? " · declared" : ""}
                         </p>
@@ -2664,7 +2664,7 @@ export default function ModernCricketScoringApp() {
                         <p className="text-4xl font-black mt-3">
                           {inn.runs}/{inn.wickets}
                         </p>
-                        <p className="text-green-700 mt-1">
+                        <p className="text-[#A3A3A3] mt-1">
                           {inningsOversText(inn)} overs · RR{" "}
                           {rr(inn.runs, inn.balls)}
                         </p>
@@ -2676,41 +2676,41 @@ export default function ModernCricketScoringApp() {
             </div>
           </section>
           <aside className="space-y-5">
-            <div className="rounded-[2rem] bg-green-950 text-white p-5">
+            <div className="rounded-[2rem] bg-[#181818] text-[#F5F5F5] p-5">
               <h2 className="text-xl font-black flex items-center gap-2">
                 <BarChart3 /> Match Board
               </h2>
               <div className="mt-4 space-y-3">
                 {["a", "b"].map((id) => (
-                  <div key={id} className="rounded-3xl bg-white/10 p-4">
+                  <div key={id} className="rounded-3xl bg-[#242424] p-4">
                     <div className="flex justify-between">
                       <p className="font-bold">{match.teams[id].name}</p>
                       <p className="font-black">{teamTotal(match, id)}</p>
                     </div>
-                    <p className="text-xs text-green-200 mt-1">
+                    <p className="text-xs text-[#8F8F8F] mt-1">
                       C: {match.teams[id].players[0]?.name || "—"} · VC:{" "}
                       {match.teams[id].players[1]?.name || "—"}
                     </p>
-                    <p className="text-xs text-green-200">
+                    <p className="text-xs text-[#8F8F8F]">
                       Wickets {getWicketLimitForTeam(match, id)}
                       {hasExtraWicket(match, id) ? " (extra)" : ""}
                     </p>
                   </div>
                 ))}
               </div>
-              <div className="mt-4 rounded-3xl bg-white/10 p-4">
+              <div className="mt-4 rounded-3xl bg-[#242424] p-4">
                 <h3 className="font-black">Rules</h3>
-                <p className="text-sm text-green-100">
+                <p className="text-sm text-[#B5B5B5]">
                   Format:{" "}
                   {match.format === "test"
                     ? "Test / double innings"
                     : "Limited overs"}
                 </p>
-                <p className="text-sm text-green-100">
+                <p className="text-sm text-[#B5B5B5]">
                   Follow-on:{" "}
                   {match.followOnEnforced ? "Enforced" : "Not enforced"}
                 </p>
-                <p className="text-sm text-green-100">
+                <p className="text-sm text-[#B5B5B5]">
                   Baby overs:{" "}
                   {match.rules.babyOversAllowed
                     ? `${match.rules.babyOversPerInnings} per innings`
@@ -2719,13 +2719,13 @@ export default function ModernCricketScoringApp() {
               </div>
               <button
                 onClick={clearSavedMatch}
-                className="mt-4 w-full rounded-2xl bg-red-700 text-white px-4 py-3 font-black"
+                className="mt-4 w-full rounded-2xl bg-[#C1121F] text-white px-4 py-3 font-black"
               >
                 Clear saved match
               </button>
               <button
                 onClick={resetToSetup}
-                className="mt-3 w-full rounded-2xl bg-white text-green-950 px-4 py-3 font-black"
+                className="mt-3 w-full rounded-2xl bg-[#F5F5F5] text-[#121212] px-4 py-3 font-black"
               >
                 New match setup
               </button>
