@@ -19,7 +19,7 @@ import {
   Baby,
   Flag,
 } from "lucide-react";
-const APP_VERSION = "v2.3";
+const APP_VERSION = "v2.4";
 const ENABLE_AUTH = import.meta.env.VITE_ENABLE_AUTH === "true";
 const APP_NAME = "RCC Scoring";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -189,17 +189,34 @@ function getTarget(match) {
 }
 function getMatchResult(match) {
   if (!match) return "";
+
+  if (match.format === "limited" && match.innings.length >= 2) {
+    const firstInnings = match.innings[0];
+    const secondInnings = match.innings[1];
+    const firstTeamName = match.teams[firstInnings.battingTeam]?.name || "Team 1";
+    const secondTeamName = match.teams[secondInnings.battingTeam]?.name || "Team 2";
+
+    if (secondInnings.runs > firstInnings.runs) {
+      const wicketsLeft = Math.max(
+        getWicketLimitForTeam(match, secondInnings.battingTeam) -
+          secondInnings.wickets,
+        0,
+      );
+      return `${secondTeamName} won by ${wicketsLeft} wicket${wicketsLeft === 1 ? "" : "s"}`;
+    }
+
+    if (firstInnings.runs > secondInnings.runs) {
+      const margin = firstInnings.runs - secondInnings.runs;
+      return `${firstTeamName} won by ${margin} run${margin === 1 ? "" : "s"}`;
+    }
+
+    return "Match tied";
+  }
+
   const a = teamTotal(match, "a");
   const b = teamTotal(match, "b");
   if (a === b) return "Match tied";
   const winner = a > b ? match.teams.a.name : match.teams.b.name;
-  if (match.format === "limited" && b > a && match.innings[1]) {
-    const left = Math.max(
-      getWicketLimitForTeam(match, "b") - match.innings[1].wickets,
-      0,
-    );
-    return `${match.teams.b.name} won by ${left} wicket${left === 1 ? "" : "s"}`;
-  }
   return `${winner} won by ${Math.abs(a - b)} run${Math.abs(a - b) === 1 ? "" : "s"}`;
 }
 function getWicketMeta(key) {
@@ -215,6 +232,19 @@ function dismissalText(type, bowler, fielder) {
   if (type === "hit_wicket") return `hit wicket b ${bowler}`;
   return getWicketMeta(type).label.toLowerCase();
 }
+function makeExtraBatterName(name, batStats) {
+  const base = `${name} (extra)`;
+  if (!batStats?.[base]) return base;
+
+  let counter = 2;
+  let candidate = `${name} (extra ${counter})`;
+  while (batStats?.[candidate]) {
+    counter += 1;
+    candidate = `${name} (extra ${counter})`;
+  }
+  return candidate;
+}
+
 function emptyBatStats(players) {
   return Object.fromEntries(
     players.map((p) => [
@@ -746,6 +776,31 @@ export default function ModernCricketScoringApp() {
     !inningsOver &&
     !matchOver,
   );
+  const setupTeamSizeDiff = playerLists.a.length - playerLists.b.length;
+  const setupSmallerTeamId =
+    Math.abs(setupTeamSizeDiff) === 1
+      ? setupTeamSizeDiff < 0
+        ? "a"
+        : "b"
+      : null;
+  const setupSmallerTeamName = setupSmallerTeamId
+    ? setupSmallerTeamId === "a"
+      ? config.teamAName || "Team A"
+      : config.teamBName || "Team B"
+    : "";
+  const matchTeamSizeDiff = match
+    ? match.teams.a.players.length - match.teams.b.players.length
+    : 0;
+  const matchSmallerTeamId =
+    Math.abs(matchTeamSizeDiff) === 1
+      ? matchTeamSizeDiff < 0
+        ? "a"
+        : "b"
+      : null;
+  const extraFielderWarning =
+    match && currentInnings && matchSmallerTeamId === currentInnings.bowlingTeam
+      ? `⚠️ ${match.teams[currentInnings.bowlingTeam].name} has one fewer player. Make sure the bowling team has been provided an extra fielder.`
+      : "";
 
   function getBenchBatters(inn = currentInnings) {
     if (!match || !inn) return [];
@@ -848,6 +903,21 @@ export default function ModernCricketScoringApp() {
       if (nextBatter) {
         inn.nonStriker = nextBatter.name;
         inn.nextBatterIndex += 1;
+      } else if (hasExtraWicket(next, inn.battingTeam) && !inn.extraWicketUsed) {
+        const extraBaseName = inn.dismissedOrder[0] || outName;
+        const extraScorecardName = makeExtraBatterName(extraBaseName, inn.batStats);
+        inn.extraWicketUsed = true;
+        inn.nonStriker = extraScorecardName;
+        inn.batStats[extraScorecardName] = {
+          runs: 0,
+          balls: 0,
+          fours: 0,
+          sixes: 0,
+          out: false,
+          dismissal: "",
+          extra: true,
+          extraFor: extraBaseName,
+        };
       } else {
         inn.nonStriker = "";
       }
@@ -1081,13 +1151,20 @@ export default function ModernCricketScoringApp() {
       return;
     }
     if (hasExtraWicket(next, inn.battingTeam) && !inn.extraWicketUsed) {
-      const extra = inn.dismissedOrder[0] || outName;
+      const extraBaseName = inn.dismissedOrder[0] || outName;
+      const extraScorecardName = makeExtraBatterName(extraBaseName, inn.batStats);
       inn.extraWicketUsed = true;
-      inn.striker = extra;
-      if (inn.batStats[extra]) {
-        inn.batStats[extra].extra = true;
-        inn.batStats[extra].out = false;
-      }
+      inn.striker = extraScorecardName;
+      inn.batStats[extraScorecardName] = {
+        runs: 0,
+        balls: 0,
+        fours: 0,
+        sixes: 0,
+        out: false,
+        dismissal: "",
+        extra: true,
+        extraFor: extraBaseName,
+      };
     }
   }
   function applyScore(type, runs = 0, wicketInfo = null) {
@@ -1605,6 +1682,14 @@ export default function ModernCricketScoringApp() {
               Build teams by dragging players, choose match rules, then score
               from one owner device and share a read-only live score link.
             </p>
+            {setupSmallerTeamId && (
+              <div className="mt-4 rounded-2xl bg-[#C1121F]/15 p-4 text-[#FF7A83] ring-1 ring-[#C1121F]/30">
+                <p className="font-black">Uneven teams detected</p>
+                <p className="mt-1 text-sm">
+                  {setupSmallerTeamName} has one fewer player. They will get one extra batting wicket, and when they are fielding, make sure they have been provided an extra fielder.
+                </p>
+              </div>
+            )}
             {session?.user?.email && (
               <div className="mt-4 flex flex-wrap items-center gap-3">
                 <span className="rounded-2xl bg-[#00C2A8]/15 text-[#00E0C4] px-4 py-2 text-sm font-black">
@@ -1879,6 +1964,12 @@ export default function ModernCricketScoringApp() {
   if (screen === "inningsSetup" && match && currentInnings) {
     const inningsBattingTeam = match.teams[currentInnings.battingTeam];
     const inningsBowlingTeam = match.teams[currentInnings.bowlingTeam];
+    const canStartSelectedInnings = Boolean(
+      inningsSetupForm.striker &&
+        inningsSetupForm.nonStriker &&
+        inningsSetupForm.striker !== inningsSetupForm.nonStriker &&
+        inningsSetupForm.bowler,
+    );
     return (
       <div className={setupRoot}>
         <div className="max-w-5xl mx-auto">
@@ -1959,7 +2050,8 @@ export default function ModernCricketScoringApp() {
             <div className="mt-6 flex flex-wrap gap-3">
               <button
                 onClick={startInningsWithSelectedPlayers}
-                className="rounded-2xl bg-[#00C2A8] text-[#06110F] px-6 py-4 font-black flex items-center gap-2"
+                disabled={!canStartSelectedInnings}
+                className="rounded-2xl bg-[#00C2A8] text-[#06110F] px-6 py-4 font-black flex items-center gap-2 disabled:opacity-35"
               >
                 <Play size={18} /> Start innings
               </button>
@@ -2145,6 +2237,11 @@ export default function ModernCricketScoringApp() {
             </button>
           </div>
         </header>
+        {extraFielderWarning && (
+          <div className="mb-5 rounded-[2rem] bg-[#C1121F]/15 p-5 text-[#FF7A83] ring-1 ring-[#C1121F]/30">
+            <p className="font-black">{extraFielderWarning}</p>
+          </div>
+        )}
         {matchOver && (
           <div className="mb-5 rounded-[2rem] bg-emerald-50 p-5 ring-1 ring-[#00C2A8]/30 text-emerald-900">
             <h2 className="text-2xl font-black flex items-center gap-2">
