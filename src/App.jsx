@@ -19,7 +19,7 @@ import {
   Baby,
   Flag,
 } from "lucide-react";
-const APP_VERSION = "v2.1";
+const APP_VERSION = "v2.2";
 const ENABLE_AUTH = import.meta.env.VITE_ENABLE_AUTH === "true";
 const APP_NAME = "RCC Scoring";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -429,6 +429,26 @@ function ScoringExtras({ title, buttons, prefix, disabled, onClick }) {
             className="rounded-2xl bg-[#2D9CDB] text-white px-3 py-3 font-black hover:bg-[#46B7F3] disabled:opacity-35"
           >
             {prefix === "Nb" ? (r ? `Nb+${r}` : "Nb") : `${prefix}+${r}`}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+function NumberButtonGrid({ title, value, options, disabled, onChange }) {
+  return (
+    <div className={`rounded-2xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338] ${disabled ? "opacity-45" : ""}`}>
+      <p className="text-sm text-[#A3A3A3] font-bold">{title}</p>
+      <div className="mt-3 grid grid-cols-5 gap-2">
+        {options.map((option) => (
+          <button
+            key={option}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange(option)}
+            className={`rounded-xl px-2 py-3 text-sm font-black ring-1 transition ${value === option ? "bg-[#00C2A8] text-[#06110F] ring-[#00C2A8]" : "bg-[#242424] text-[#F5F5F5] ring-[#2F3338]"} disabled:opacity-40`}
+          >
+            {option}
           </button>
         ))}
       </div>
@@ -1621,39 +1641,33 @@ export default function ModernCricketScoringApp() {
                     </button>
                   ))}
                 </div>
-                <label>
-                  <span className={`text-sm ${setupMuted}`}>
-                    Overs per innings
-                  </span>
-                  <input
-                    type="number"
-                    min="1"
-                    disabled={config.format === "test"}
-                    className="mt-1 w-full rounded-2xl border border-[#2F3338] p-3 outline-none disabled:opacity-40"
+                <div className="md:col-span-2 grid md:grid-cols-2 gap-4">
+                  <NumberButtonGrid
+                    title="Overs per innings"
                     value={config.overs}
-                    onChange={(e) =>
-                      setConfig({ ...config, overs: Number(e.target.value) })
-                    }
-                  />
-                </label>
-                <label>
-                  <span className={`text-sm ${setupMuted}`}>
-                    Powerplay overs
-                  </span>
-                  <input
-                    type="number"
-                    min="0"
+                    options={Array.from({ length: 20 }, (_, i) => i + 1)}
                     disabled={config.format === "test"}
-                    className="mt-1 w-full rounded-2xl border border-[#2F3338] p-3 outline-none disabled:opacity-40"
-                    value={config.powerplayOvers}
-                    onChange={(e) =>
+                    onChange={(overs) =>
                       setConfig({
                         ...config,
-                        powerplayOvers: Number(e.target.value),
+                        overs,
+                        powerplayOvers: Math.min(config.powerplayOvers, overs),
                       })
                     }
                   />
-                </label>
+                  <NumberButtonGrid
+                    title="Powerplay overs"
+                    value={config.powerplayOvers}
+                    options={Array.from(
+                      { length: Math.min(config.overs, 20) + 1 },
+                      (_, i) => i,
+                    )}
+                    disabled={config.format === "test"}
+                    onChange={(powerplayOvers) =>
+                      setConfig({ ...config, powerplayOvers })
+                    }
+                  />
+                </div>
                 <div className="rounded-2xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338]">
                   <p className={`text-sm ${setupMuted}`}>Toss decision</p>
                   <p className="font-black mt-1">After Start Match</p>
@@ -1859,11 +1873,14 @@ export default function ModernCricketScoringApp() {
                   {inningsBattingTeam.players.map((p) => (
                     <button
                       key={p.id}
-                      disabled={inningsSetupForm.nonStriker === p.name}
                       onClick={() =>
-                        setInningsSetupForm((f) => ({ ...f, striker: p.name }))
+                        setInningsSetupForm((f) =>
+                          f.nonStriker === p.name
+                            ? { ...f, striker: p.name, nonStriker: f.striker }
+                            : { ...f, striker: p.name },
+                        )
                       }
-                      className={`rounded-2xl px-3 py-3 text-sm font-black disabled:opacity-30 ${inningsSetupForm.striker === p.name ? "bg-[#00C2A8] text-[#06110F]" : "bg-[#242424] text-[#F5F5F5]"}`}
+                      className={`rounded-2xl px-3 py-3 text-sm font-black transition ${inningsSetupForm.striker === p.name ? "bg-[#00C2A8] text-[#06110F]" : inningsSetupForm.nonStriker === p.name ? "bg-[#00C2A8]/20 text-[#00E0C4] ring-1 ring-[#00C2A8]/30" : "bg-[#242424] text-[#F5F5F5]"}`}
                     >
                       {p.name}
                     </button>
@@ -1877,14 +1894,14 @@ export default function ModernCricketScoringApp() {
                   {inningsBattingTeam.players.map((p) => (
                     <button
                       key={p.id}
-                      disabled={inningsSetupForm.striker === p.name}
                       onClick={() =>
-                        setInningsSetupForm((f) => ({
-                          ...f,
-                          nonStriker: p.name,
-                        }))
+                        setInningsSetupForm((f) =>
+                          f.striker === p.name
+                            ? { ...f, striker: f.nonStriker, nonStriker: p.name }
+                            : { ...f, nonStriker: p.name },
+                        )
                       }
-                      className={`rounded-2xl px-3 py-3 text-sm font-black disabled:opacity-30 ${inningsSetupForm.nonStriker === p.name ? "bg-[#00C2A8] text-[#06110F]" : "bg-[#242424] text-[#F5F5F5]"}`}
+                      className={`rounded-2xl px-3 py-3 text-sm font-black transition ${inningsSetupForm.nonStriker === p.name ? "bg-[#00C2A8] text-[#06110F]" : inningsSetupForm.striker === p.name ? "bg-[#00C2A8]/20 text-[#00E0C4] ring-1 ring-[#00C2A8]/30" : "bg-[#242424] text-[#F5F5F5]"}`}
                     >
                       {p.name}
                     </button>
