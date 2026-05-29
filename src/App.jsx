@@ -19,7 +19,7 @@ import {
   Baby,
   Flag,
 } from "lucide-react";
-const APP_VERSION = "v2.2";
+const APP_VERSION = "v2.3";
 const ENABLE_AUTH = import.meta.env.VITE_ENABLE_AUTH === "true";
 const APP_NAME = "RCC Scoring";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -313,7 +313,14 @@ function pickNextBowler(bowlers, currentIndex, banned = []) {
   return { index: idx, name: bowlers[idx].name };
 }
 
-function PlayerCard({ player, from, onMove, roleLabel = "" }) {
+function PlayerCard({
+  player,
+  from,
+  onMove,
+  roleLabel = "",
+  teamAName = "Team A",
+  teamBName = "Team B",
+}) {
   return (
     <div
       draggable
@@ -338,7 +345,7 @@ function PlayerCard({ player, from, onMove, roleLabel = "" }) {
           onClick={() => onMove(player.id, "a")}
           className="rounded-xl bg-[#00C2A8] px-2 py-2 text-xs font-black text-[#F5F5F5] disabled:opacity-30"
         >
-          Team A
+          {teamAName || "Team A"}
         </button>
         <button
           type="button"
@@ -346,7 +353,7 @@ function PlayerCard({ player, from, onMove, roleLabel = "" }) {
           onClick={() => onMove(player.id, "b")}
           className="rounded-xl bg-amber-400 px-2 py-2 text-xs font-black text-[#F5F5F5] disabled:opacity-30"
         >
-          Team B
+          {teamBName || "Team B"}
         </button>
         <button
           type="button"
@@ -376,7 +383,16 @@ function RuleCheck({ checked, onChange, title, desc }) {
     </label>
   );
 }
-function TeamDrop({ name, setName, subtitle, players, teamKey, onMove }) {
+function TeamDrop({
+  name,
+  setName,
+  subtitle,
+  players,
+  teamKey,
+  onMove,
+  teamAName = "Team A",
+  teamBName = "Team B",
+}) {
   return (
     <section
       onDragOver={(e) => e.preventDefault()}
@@ -409,6 +425,8 @@ function TeamDrop({ name, setName, subtitle, players, teamKey, onMove }) {
               from={teamKey}
               onMove={onMove}
               roleLabel={i === 0 ? "C" : i === 1 ? "VC" : ""}
+              teamAName={teamAName}
+              teamBName={teamBName}
             />
           ))
         )}
@@ -429,26 +447,6 @@ function ScoringExtras({ title, buttons, prefix, disabled, onClick }) {
             className="rounded-2xl bg-[#2D9CDB] text-white px-3 py-3 font-black hover:bg-[#46B7F3] disabled:opacity-35"
           >
             {prefix === "Nb" ? (r ? `Nb+${r}` : "Nb") : `${prefix}+${r}`}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-function NumberButtonGrid({ title, value, options, disabled, onChange }) {
-  return (
-    <div className={`rounded-2xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338] ${disabled ? "opacity-45" : ""}`}>
-      <p className="text-sm text-[#A3A3A3] font-bold">{title}</p>
-      <div className="mt-3 grid grid-cols-5 gap-2">
-        {options.map((option) => (
-          <button
-            key={option}
-            type="button"
-            disabled={disabled}
-            onClick={() => onChange(option)}
-            className={`rounded-xl px-2 py-3 text-sm font-black ring-1 transition ${value === option ? "bg-[#00C2A8] text-[#06110F] ring-[#00C2A8]" : "bg-[#242424] text-[#F5F5F5] ring-[#2F3338]"} disabled:opacity-40`}
-          >
-            {option}
           </button>
         ))}
       </div>
@@ -566,6 +564,17 @@ export default function ModernCricketScoringApp() {
     return () => {
       if (subscription) subscription.unsubscribe();
     };
+  }, []);
+
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="viewport"]');
+    if (!meta) return;
+    const oldContent = meta.getAttribute("content") || "";
+    meta.setAttribute(
+      "content",
+      "width=760, initial-scale=0.52, minimum-scale=0.35, maximum-scale=5, user-scalable=yes",
+    );
+    return () => meta.setAttribute("content", oldContent);
   }, []);
 
   async function signInWithGoogle() {
@@ -1571,7 +1580,7 @@ export default function ModernCricketScoringApp() {
       </div>
     );
   }
-  const setupRoot = "rcc-dark min-h-screen min-w-[720px] bg-[#121212] text-[#F5F5F5] p-4 md:p-8";
+  const setupRoot = "rcc-dark min-h-screen min-w-[760px] bg-[#121212] text-[#F5F5F5] p-4 md:p-8";
   const setupPanel = "rounded-3xl bg-[#1E1E1E] ring-1 ring-[#2F3338] backdrop-blur p-5 shadow-2xl";
   const setupMuted = "text-[#A3A3A3]";
 
@@ -1641,32 +1650,46 @@ export default function ModernCricketScoringApp() {
                     </button>
                   ))}
                 </div>
-                <div className="md:col-span-2 grid md:grid-cols-2 gap-4">
-                  <NumberButtonGrid
-                    title="Overs per innings"
-                    value={config.overs}
-                    options={Array.from({ length: 20 }, (_, i) => i + 1)}
-                    disabled={config.format === "test"}
-                    onChange={(overs) =>
-                      setConfig({
-                        ...config,
-                        overs,
-                        powerplayOvers: Math.min(config.powerplayOvers, overs),
-                      })
-                    }
-                  />
-                  <NumberButtonGrid
-                    title="Powerplay overs"
-                    value={config.powerplayOvers}
-                    options={Array.from(
-                      { length: Math.min(config.overs, 20) + 1 },
-                      (_, i) => i,
-                    )}
-                    disabled={config.format === "test"}
-                    onChange={(powerplayOvers) =>
-                      setConfig({ ...config, powerplayOvers })
-                    }
-                  />
+                <div className="md:col-span-2 rounded-2xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338]">
+                  <span className={`text-sm ${setupMuted}`}>Overs per innings</span>
+                  <div className="mt-3 grid grid-cols-5 sm:grid-cols-10 gap-2">
+                    {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => (
+                      <button
+                        key={n}
+                        disabled={config.format === "test"}
+                        onClick={() =>
+                          setConfig({
+                            ...config,
+                            overs: n,
+                            powerplayOvers: Math.min(config.powerplayOvers, n),
+                          })
+                        }
+                        className={`rounded-2xl px-3 py-3 text-sm font-black disabled:opacity-30 ${config.overs === n ? "bg-[#00C2A8] text-[#06110F]" : "bg-[#242424] text-[#F5F5F5]"}`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="md:col-span-2 rounded-2xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338]">
+                  <span className={`text-sm ${setupMuted}`}>Powerplay overs</span>
+                  <div className="mt-3 grid grid-cols-5 sm:grid-cols-10 gap-2">
+                    {Array.from({ length: Number(config.overs || 0) + 1 }, (_, i) => i).map((n) => (
+                      <button
+                        key={n}
+                        disabled={config.format === "test"}
+                        onClick={() =>
+                          setConfig({
+                            ...config,
+                            powerplayOvers: n,
+                          })
+                        }
+                        className={`rounded-2xl px-3 py-3 text-sm font-black disabled:opacity-30 ${config.powerplayOvers === n ? "bg-[#2D9CDB] text-white" : "bg-[#242424] text-[#F5F5F5]"}`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="rounded-2xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338]">
                   <p className={`text-sm ${setupMuted}`}>Toss decision</p>
@@ -1769,30 +1792,7 @@ export default function ModernCricketScoringApp() {
               </div>
             </section>
             <section className="space-y-5">
-              <div className="grid md:grid-cols-3 gap-5">
-                <section
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const id = e.dataTransfer.getData("playerId");
-                    if (id) movePlayer(id, "pool");
-                  }}
-                  className="rounded-3xl bg-[#242424] ring-1 ring-[#2F3338] p-4 min-h-72"
-                >
-                  <h3 className="font-black text-xl flex items-center gap-2">
-                    <Users /> Player Pool
-                  </h3>
-                  <div className="mt-4 space-y-2">
-                    {playerLists.pool.map((p) => (
-                      <PlayerCard
-                        key={p.id}
-                        player={p}
-                        from="pool"
-                        onMove={movePlayer}
-                      />
-                    ))}
-                  </div>
-                </section>
+              <div className="grid md:grid-cols-2 gap-5">
                 <TeamDrop
                   name={config.teamAName}
                   setName={(v) => setConfig({ ...config, teamAName: v })}
@@ -1800,6 +1800,8 @@ export default function ModernCricketScoringApp() {
                   players={playerLists.a}
                   teamKey="a"
                   onMove={movePlayer}
+                  teamAName={config.teamAName || "Team A"}
+                  teamBName={config.teamBName || "Team B"}
                 />
                 <TeamDrop
                   name={config.teamBName}
@@ -1808,7 +1810,34 @@ export default function ModernCricketScoringApp() {
                   players={playerLists.b}
                   teamKey="b"
                   onMove={movePlayer}
+                  teamAName={config.teamAName || "Team A"}
+                  teamBName={config.teamBName || "Team B"}
                 />
+                <section
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const id = e.dataTransfer.getData("playerId");
+                    if (id) movePlayer(id, "pool");
+                  }}
+                  className="md:col-span-2 rounded-3xl bg-[#242424] ring-1 ring-[#2F3338] p-4 min-h-72"
+                >
+                  <h3 className="font-black text-xl flex items-center gap-2">
+                    <Users /> Player Pool
+                  </h3>
+                  <div className="mt-4 grid md:grid-cols-2 gap-2">
+                    {playerLists.pool.map((p) => (
+                      <PlayerCard
+                        key={p.id}
+                        player={p}
+                        from="pool"
+                        onMove={movePlayer}
+                        teamAName={config.teamAName || "Team A"}
+                        teamBName={config.teamBName || "Team B"}
+                      />
+                    ))}
+                  </div>
+                </section>
               </div>
               <div className={setupPanel}>
                 <div className="flex flex-wrap gap-3 justify-between items-center">
@@ -1880,7 +1909,7 @@ export default function ModernCricketScoringApp() {
                             : { ...f, striker: p.name },
                         )
                       }
-                      className={`rounded-2xl px-3 py-3 text-sm font-black transition ${inningsSetupForm.striker === p.name ? "bg-[#00C2A8] text-[#06110F]" : inningsSetupForm.nonStriker === p.name ? "bg-[#00C2A8]/20 text-[#00E0C4] ring-1 ring-[#00C2A8]/30" : "bg-[#242424] text-[#F5F5F5]"}`}
+                      className={`rounded-2xl px-3 py-3 text-sm font-black ${inningsSetupForm.striker === p.name ? "bg-[#00C2A8] text-[#06110F]" : "bg-[#242424] text-[#F5F5F5]"}`}
                     >
                       {p.name}
                     </button>
@@ -1901,7 +1930,7 @@ export default function ModernCricketScoringApp() {
                             : { ...f, nonStriker: p.name },
                         )
                       }
-                      className={`rounded-2xl px-3 py-3 text-sm font-black transition ${inningsSetupForm.nonStriker === p.name ? "bg-[#00C2A8] text-[#06110F]" : inningsSetupForm.striker === p.name ? "bg-[#00C2A8]/20 text-[#00E0C4] ring-1 ring-[#00C2A8]/30" : "bg-[#242424] text-[#F5F5F5]"}`}
+                      className={`rounded-2xl px-3 py-3 text-sm font-black ${inningsSetupForm.nonStriker === p.name ? "bg-[#00C2A8] text-[#06110F]" : "bg-[#242424] text-[#F5F5F5]"}`}
                     >
                       {p.name}
                     </button>
@@ -2028,16 +2057,17 @@ export default function ModernCricketScoringApp() {
 
   return (
     <div
-      className="rcc-dark min-h-screen min-w-[720px] bg-[#121212] text-[#F5F5F5] p-4 md:p-8"
+      className="rcc-dark min-h-screen min-w-[760px] bg-[#121212] text-[#F5F5F5] p-4 md:p-8"
     >
       <style>{`
         html, body, #root {
           background: #121212 !important;
           color: #F5F5F5;
           min-height: 100%;
-          width: 100%;
+          min-width: 760px;
           margin: 0;
           overflow-x: auto;
+          touch-action: pan-x pan-y pinch-zoom;
         }
         * {
           box-sizing: border-box;
@@ -2351,37 +2381,47 @@ export default function ModernCricketScoringApp() {
                         <h3 className="font-black mb-3 text-[#FFB4BA]">
                           Wicket details
                         </h3>
-                        <div className="grid md:grid-cols-2 gap-3">
-                          <select
-                            className="rounded-2xl border border-[#C1121F]/40 p-3 bg-[#1E1E1E]"
-                            value={wicketType}
-                            onChange={(e) => setWicketType(e.target.value)}
-                          >
-                            {wicketTypes
-                              .filter((w) => !w.requiresLbw || match.rules.lbw)
-                              .map((w) => (
-                                <option key={w.key} value={w.key}>
-                                  {w.label}
-                                </option>
-                              ))}
-                          </select>
-                          {getWicketMeta(wicketType).needsFielder && (
-                            <select
-                              className="rounded-2xl border border-[#C1121F]/40 p-3 bg-[#1E1E1E]"
-                              value={wicketFielder}
-                              onChange={(e) => setWicketFielder(e.target.value)}
-                            >
-                              <option value="">Select fielder</option>
-                              {bowlingTeam.players
-                                .filter(
-                                  (p) =>
-                                    wicketType !== "caught" ||
-                                    p.name !== currentInnings.bowler,
-                                )
-                                .map((p) => (
-                                  <option key={p.id}>{p.name}</option>
+                        <div className="space-y-4">
+                          <div>
+                            <p className="text-sm font-black text-[#FFB4BA]">Wicket type</p>
+                            <div className="mt-2 grid grid-cols-2 md:grid-cols-3 gap-2">
+                              {wicketTypes
+                                .filter((w) => !w.requiresLbw || match.rules.lbw)
+                                .map((w) => (
+                                  <button
+                                    key={w.key}
+                                    onClick={() => {
+                                      setWicketType(w.key);
+                                      setWicketFielder("");
+                                    }}
+                                    className={`rounded-2xl px-3 py-3 text-sm font-black ${wicketType === w.key ? "bg-[#C1121F] text-white" : "bg-[#1E1E1E] text-[#FFB4BA] ring-1 ring-[#C1121F]/30"}`}
+                                  >
+                                    {w.label}
+                                  </button>
                                 ))}
-                            </select>
+                            </div>
+                          </div>
+                          {getWicketMeta(wicketType).needsFielder && (
+                            <div>
+                              <p className="text-sm font-black text-[#FFB4BA]">Fielder</p>
+                              <div className="mt-2 grid grid-cols-2 md:grid-cols-3 gap-2">
+                                {bowlingTeam.players
+                                  .filter(
+                                    (p) =>
+                                      wicketType !== "caught" ||
+                                      p.name !== currentInnings.bowler,
+                                  )
+                                  .map((p) => (
+                                    <button
+                                      key={p.id}
+                                      onClick={() => setWicketFielder(p.name)}
+                                      className={`rounded-2xl px-3 py-3 text-sm font-black ${wicketFielder === p.name ? "bg-[#C1121F] text-white" : "bg-[#1E1E1E] text-[#FFB4BA] ring-1 ring-[#C1121F]/30"}`}
+                                    >
+                                      {p.name}
+                                    </button>
+                                  ))}
+                              </div>
+                            </div>
                           )}
                         </div>
                         {wicketType === "run_out" && (
@@ -2593,20 +2633,17 @@ export default function ModernCricketScoringApp() {
               )}
               {tab === "stats" && (
                 <div className="mt-5 space-y-4">
-                  <select
-                    className="w-full rounded-2xl border border-[#2F3338] p-3 bg-[#1E1E1E]"
-                    value={safeScorecardIndex}
-                    onChange={(e) =>
-                      setSelectedScorecardInningsIndex(Number(e.target.value))
-                    }
-                  >
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                     {match.innings.map((inn, idx) => (
-                      <option key={inn.id} value={idx}>
-                        Innings {idx + 1} · {match.teams[inn.battingTeam].name}{" "}
-                        {inn.runs}/{inn.wickets}
-                      </option>
+                      <button
+                        key={inn.id}
+                        onClick={() => setSelectedScorecardInningsIndex(idx)}
+                        className={`rounded-2xl px-4 py-3 text-left font-black ring-1 ${safeScorecardIndex === idx ? "bg-[#00C2A8] text-[#06110F] ring-[#00C2A8]/40" : "bg-[#1E1E1E] text-[#F5F5F5] ring-[#2F3338]"}`}
+                      >
+                        Innings {idx + 1} · {match.teams[inn.battingTeam].name} {inn.runs}/{inn.wickets}
+                      </button>
                     ))}
-                  </select>
+                  </div>
                   <div className="grid lg:grid-cols-2 gap-5">
                     <StatsTable
                       title={`${match.teams[scorecardInn.battingTeam].name} batting`}
