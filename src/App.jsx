@@ -19,7 +19,7 @@ import {
   Baby,
   Flag,
 } from "lucide-react";
-const APP_VERSION = "v2.4";
+const APP_VERSION = "v3.0";
 const ENABLE_AUTH = import.meta.env.VITE_ENABLE_AUTH === "true";
 const APP_NAME = "RCC Scoring";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -40,6 +40,10 @@ const starterPlayers = [
   "Lonkar",
   "Goel",
   "Siddhu",
+  "Rane",
+  "Vivaan",
+  "Parth",
+  "Shubham",
 ];
 
 const wicketTypes = [
@@ -290,6 +294,7 @@ function makeInnings({ battingTeam, bowlingTeam, oversLimit, teams }) {
     currentOverEvents: [],
     timeline: [],
     batStats: emptyBatStats(teams[battingTeam].players),
+    batterOrder: [],
     bowlStats: emptyBowlStats(teams[bowlingTeam].players),
     dismissedOrder: [],
     extraWicketUsed: false,
@@ -483,12 +488,21 @@ function ScoringExtras({ title, buttons, prefix, disabled, onClick }) {
     </div>
   );
 }
-function StatsTable({ title, type, data }) {
-  const rows = Object.entries(data || {});
+function StatsTable({ title, type, data, battingOrder = [] }) {
+  const entries = Object.entries(data || {});
+  const rows =
+    type === "bat" && battingOrder.length
+      ? [
+          ...battingOrder
+            .map((name) => [name, data?.[name]])
+            .filter(([, stat]) => Boolean(stat)),
+          ...entries.filter(([name]) => !battingOrder.includes(name)),
+        ]
+      : entries;
   return (
     <div className="rounded-3xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338] overflow-auto">
       <h3 className="font-black text-lg mb-3">{title}</h3>
-      <table className="w-full text-sm">
+      <table className="w-full text-base">
         <thead>
           {type === "bat" ? (
             <tr className="text-left text-[#A3A3A3] border-b border-[#2F3338]">
@@ -518,9 +532,8 @@ function StatsTable({ title, type, data }) {
                 key={name}
                 className="border-b border-[#2F3338]/70 last:border-none"
               >
-                <td className="py-2 font-bold">
+                <td className="py-3 font-black text-base">
                   {name}
-                  {s.extra ? " (extra)" : ""}
                   {s.out ? "" : "*"}
                 </td>
                 <td className="pr-3 text-[#B5B5B5]">
@@ -822,6 +835,12 @@ export default function ModernCricketScoringApp() {
     };
   }
 
+  function addBatterToOrder(inn, name) {
+    if (!name) return;
+    if (!Array.isArray(inn.batterOrder)) inn.batterOrder = [];
+    if (!inn.batterOrder.includes(name)) inn.batterOrder.push(name);
+  }
+
   function prepareInningsSetupForm(nextMatch) {
     const inn = nextMatch.innings[nextMatch.currentInningsIndex];
     const batters = nextMatch.teams[inn.battingTeam].players;
@@ -852,6 +871,9 @@ export default function ModernCricketScoringApp() {
       const bowlingPlayers = next.teams[inn.bowlingTeam].players;
       inn.striker = striker;
       inn.nonStriker = nonStriker;
+      inn.batterOrder = [];
+      addBatterToOrder(inn, striker);
+      addBatterToOrder(inn, nonStriker);
       inn.bowler = bowler;
       inn.bowlerIndex = bowlingPlayers.findIndex((p) => p.name === bowler);
       const strikerIndex = battingPlayers.findIndex((p) => p.name === striker);
@@ -884,6 +906,7 @@ export default function ModernCricketScoringApp() {
       if (inn.striker === outName) inn.striker = nextBatterName;
       else if (inn.nonStriker === outName) inn.nonStriker = nextBatterName;
       else inn.striker = nextBatterName;
+      addBatterToOrder(inn, nextBatterName);
 
       const idx = next.teams[inn.battingTeam].players.findIndex(
         (p) => p.name === nextBatterName,
@@ -902,12 +925,14 @@ export default function ModernCricketScoringApp() {
         next.teams[inn.battingTeam].players[inn.nextBatterIndex];
       if (nextBatter) {
         inn.nonStriker = nextBatter.name;
+        addBatterToOrder(inn, nextBatter.name);
         inn.nextBatterIndex += 1;
       } else if (hasExtraWicket(next, inn.battingTeam) && !inn.extraWicketUsed) {
         const extraBaseName = inn.dismissedOrder[0] || outName;
         const extraScorecardName = makeExtraBatterName(extraBaseName, inn.batStats);
         inn.extraWicketUsed = true;
         inn.nonStriker = extraScorecardName;
+        addBatterToOrder(inn, extraScorecardName);
         inn.batStats[extraScorecardName] = {
           runs: 0,
           balls: 0,
@@ -1138,6 +1163,7 @@ export default function ModernCricketScoringApp() {
     const nextBatter = next.teams[inn.battingTeam].players[inn.nextBatterIndex];
     if (nextBatter) {
       inn.striker = nextBatter.name;
+      addBatterToOrder(inn, nextBatter.name);
       inn.nextBatterIndex += 1;
       return;
     }
@@ -1155,6 +1181,7 @@ export default function ModernCricketScoringApp() {
       const extraScorecardName = makeExtraBatterName(extraBaseName, inn.batStats);
       inn.extraWicketUsed = true;
       inn.striker = extraScorecardName;
+      addBatterToOrder(inn, extraScorecardName);
       inn.batStats[extraScorecardName] = {
         runs: 0,
         balls: 0,
@@ -1181,6 +1208,7 @@ export default function ModernCricketScoringApp() {
     snapshot();
     updateCurrentInnings((inn, next) => {
       const striker = inn.striker;
+      addBatterToOrder(inn, striker);
       const bowler = inn.bowler;
       const isLegal = !["wd", "nb"].includes(type);
       const isWicket = type === "wicket" || type === "runout";
@@ -1658,7 +1686,7 @@ export default function ModernCricketScoringApp() {
     );
   }
   const setupRoot = "rcc-dark min-h-screen min-w-[760px] bg-[#121212] text-[#F5F5F5] p-4 md:p-8";
-  const setupPanel = "rounded-3xl bg-[#1E1E1E] ring-1 ring-[#2F3338] backdrop-blur p-5 shadow-2xl";
+  const setupPanel = "rounded-[2rem] bg-[#1E1E1E]/95 ring-1 ring-[#2F3338] backdrop-blur p-6 shadow-2xl";
   const setupMuted = "text-[#A3A3A3]";
 
   if (screen === "setup")
@@ -2243,7 +2271,7 @@ export default function ModernCricketScoringApp() {
           </div>
         )}
         {matchOver && (
-          <div className="mb-5 rounded-[2rem] bg-emerald-50 p-5 ring-1 ring-[#00C2A8]/30 text-emerald-900">
+          <div className="mb-5 rounded-[2rem] bg-[#00C2A8]/15 p-5 ring-1 ring-[#00C2A8]/30 text-[#B9FFF3]">
             <h2 className="text-2xl font-black flex items-center gap-2">
               <Flag /> Result
             </h2>
@@ -2252,12 +2280,12 @@ export default function ModernCricketScoringApp() {
         )}
         <main className="grid xl:grid-cols-[1fr_420px] gap-5">
           <section className="space-y-5">
-            <div className="sticky top-0 z-30 rounded-[2rem] bg-[#1E1E1E]/95 p-5 md:p-7 shadow-sm ring-1 ring-[#2F3338] backdrop-blur">
+            <div className="sticky top-0 z-30 rounded-[2rem] bg-gradient-to-br from-[#1F2A2A] via-[#182021] to-[#141414] p-6 md:p-8 shadow-2xl ring-1 ring-[#00C2A8]/25 backdrop-blur">
               <div className="grid md:grid-cols-[1fr_auto] gap-5 items-center">
                 <div>
                   <p className="text-[#A3A3A3] font-semibold">Batting now</p>
                   <div className="mt-2 flex flex-wrap items-end gap-3">
-                    <h2 className="text-6xl md:text-8xl font-black tracking-tighter">
+                    <h2 className="text-7xl md:text-9xl font-black tracking-tighter">
                       {currentInnings.runs}/{currentInnings.wickets}
                     </h2>
                     <div className="pb-2">
@@ -2269,8 +2297,8 @@ export default function ModernCricketScoringApp() {
                       </p>
                     </div>
                   </div>
-                  {target && (
-                    <p className="mt-3 text-lg font-bold">
+                  {target && !matchOver && !inningsOver && (
+                    <p className="mt-3 text-xl font-black text-[#FFE082]">
                       Target: {target} · Need{" "}
                       {Math.max(target - currentInnings.runs, 0)} from{" "}
                       {Number.isFinite(ballsLeft) ? ballsLeft : "∞"} balls · RRR{" "}
@@ -2278,7 +2306,7 @@ export default function ModernCricketScoringApp() {
                     </p>
                   )}
                 </div>
-                <div className="rounded-3xl bg-[#181818] text-[#F5F5F5] p-5">
+                <div className="rounded-3xl bg-[#242424] text-[#F5F5F5] p-6 ring-1 ring-[#2F3338]">
                   <p className="text-[#8F8F8F] text-sm">Extras</p>
                   <p className="text-xl font-black mt-1">
                     {currentInnings.extras.wd +
@@ -2293,7 +2321,7 @@ export default function ModernCricketScoringApp() {
                 </div>
               </div>
             </div>
-            <div className="rounded-[2rem] bg-[#1E1E1E] p-5 shadow-sm ring-1 ring-[#2F3338]">
+            <div className="rounded-[2rem] bg-[#1E1E1E]/95 p-6 shadow-2xl ring-1 ring-[#2F3338]">
               <div className="flex gap-2 overflow-x-auto pb-1">
                 {[
                   ["score", "Scoring"],
@@ -2455,7 +2483,7 @@ export default function ModernCricketScoringApp() {
                           !currentInnings.bowler
                         }
                         onClick={openWicketPanel}
-                        className="aspect-square rounded-3xl bg-[#C1121F] text-white text-3xl font-black"
+                        className="aspect-square rounded-[2rem] bg-[#C1121F] text-white text-4xl font-black shadow-lg active:scale-95 transition"
                       >
                         W
                       </button>
@@ -2746,6 +2774,7 @@ export default function ModernCricketScoringApp() {
                       title={`${match.teams[scorecardInn.battingTeam].name} batting`}
                       type="bat"
                       data={scorecardInn.batStats}
+                      battingOrder={scorecardInn.batterOrder}
                     />
                     <StatsTable
                       title={`${match.teams[scorecardInn.bowlingTeam].name} bowling`}
