@@ -19,7 +19,7 @@ import {
   Baby,
   Flag,
 } from "lucide-react";
-const APP_VERSION = "v3.0";
+const APP_VERSION = "v3.1";
 const ENABLE_AUTH = import.meta.env.VITE_ENABLE_AUTH === "true";
 const APP_NAME = "RCC Scoring";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -44,6 +44,7 @@ const starterPlayers = [
   "Vivaan",
   "Parth",
   "Shubham",
+  "Pappu",
 ];
 
 const wicketTypes = [
@@ -182,7 +183,11 @@ function getTarget(match) {
   const idx = match.currentInningsIndex;
   const inn = match.innings[idx];
   if (!inn) return null;
-  if (match.format === "limited" && idx === 1) return match.innings[0].runs + 1;
+
+  if (match.format === "limited" && idx % 2 === 1 && match.innings[idx - 1]) {
+    return match.innings[idx - 1].runs + 1;
+  }
+
   const order = getBattingOrder(match);
   if (match.format === "test" && idx === order.length - 1) {
     const oppTotal = teamTotal(match, otherTeam(inn.battingTeam));
@@ -191,30 +196,42 @@ function getTarget(match) {
   }
   return null;
 }
+function getLimitedPairResult(match, pairStart) {
+  const firstInnings = match.innings[pairStart];
+  const secondInnings = match.innings[pairStart + 1];
+  if (!firstInnings || !secondInnings) return "";
+
+  const firstTeamName = match.teams[firstInnings.battingTeam]?.name || "Team 1";
+  const secondTeamName = match.teams[secondInnings.battingTeam]?.name || "Team 2";
+  const isSuperOver = pairStart >= 2;
+  const prefix = isSuperOver ? "Super Over: " : "";
+
+  if (secondInnings.runs > firstInnings.runs) {
+    const wicketsLeft = Math.max(
+      getWicketLimitForTeam(match, secondInnings.battingTeam) -
+        secondInnings.wickets,
+      0,
+    );
+    return `${prefix}${secondTeamName} won by ${wicketsLeft} wicket${wicketsLeft === 1 ? "" : "s"}`;
+  }
+
+  if (firstInnings.runs > secondInnings.runs) {
+    const margin = firstInnings.runs - secondInnings.runs;
+    return `${prefix}${firstTeamName} won by ${margin} run${margin === 1 ? "" : "s"}`;
+  }
+
+  return isSuperOver ? "Super Over tied" : "Match tied";
+}
+
 function getMatchResult(match) {
   if (!match) return "";
 
   if (match.format === "limited" && match.innings.length >= 2) {
-    const firstInnings = match.innings[0];
-    const secondInnings = match.innings[1];
-    const firstTeamName = match.teams[firstInnings.battingTeam]?.name || "Team 1";
-    const secondTeamName = match.teams[secondInnings.battingTeam]?.name || "Team 2";
-
-    if (secondInnings.runs > firstInnings.runs) {
-      const wicketsLeft = Math.max(
-        getWicketLimitForTeam(match, secondInnings.battingTeam) -
-          secondInnings.wickets,
-        0,
-      );
-      return `${secondTeamName} won by ${wicketsLeft} wicket${wicketsLeft === 1 ? "" : "s"}`;
-    }
-
-    if (firstInnings.runs > secondInnings.runs) {
-      const margin = firstInnings.runs - secondInnings.runs;
-      return `${firstTeamName} won by ${margin} run${margin === 1 ? "" : "s"}`;
-    }
-
-    return "Match tied";
+    const lastCompletedPairStart =
+      match.innings.length >= 4 && match.innings.length % 2 === 0
+        ? match.innings.length - 2
+        : 0;
+    return getLimitedPairResult(match, lastCompletedPairStart);
   }
 
   const a = teamTotal(match, "a");
@@ -675,7 +692,6 @@ export default function ModernCricketScoringApp() {
       lbw: false,
       byesAllowed: false,
       babyOversAllowed: true,
-      babyOversPerInnings: 1,
     },
   });
   const [match, setMatch] = useState(null);
@@ -753,10 +769,19 @@ export default function ModernCricketScoringApp() {
     const chased = target && currentInnings.runs >= target;
     return allOut || oversDone || chased || Boolean(currentInnings.declared);
   }, [currentInnings, target, matchOver, babyDecisionPending]);
-  const maxInnings = match ? match.inningsPerTeam * 2 : 2;
+  const maxInnings = match ? match.maxInnings || match.inningsPerTeam * 2 : 2;
   const hasNextInnings = match
     ? match.currentInningsIndex + 1 < maxInnings
     : false;
+  const canOfferSuperOver = Boolean(
+    match?.format === "limited" &&
+      inningsOver &&
+      !matchOver &&
+      !hasNextInnings &&
+      currentInnings &&
+      match.currentInningsIndex % 2 === 1 &&
+      match.innings[match.currentInningsIndex - 1]?.runs === currentInnings.runs,
+  );
   const resultText = match?.result || getMatchResult(match);
   const allMatchPlayers = match
     ? [...match.teams.a.players, ...match.teams.b.players]
@@ -785,7 +810,6 @@ export default function ModernCricketScoringApp() {
   const canCallBabyOver = Boolean(
     match?.rules?.babyOversAllowed &&
     currentInnings?.currentOverBalls === 0 &&
-    currentInnings?.babyOversUsed < match.rules.babyOversPerInnings &&
     !inningsOver &&
     !matchOver,
   );
@@ -1047,6 +1071,8 @@ export default function ModernCricketScoringApp() {
       battingFirst: config.battingFirst,
       followOnEnforced: false,
       inningsPerTeam: config.format === "test" ? 2 : 1,
+      maxInnings: config.format === "test" ? 4 : 2,
+      superOversPlayed: 0,
       rules: config.rules,
       teams,
       innings: [first],
@@ -1395,12 +1421,19 @@ export default function ModernCricketScoringApp() {
       if (options.followOn) next.followOnEnforced = true;
       const nextIndex = next.currentInningsIndex + 1;
       const order = getBattingOrder(next);
-      const battingTeam =
-        order[nextIndex] ||
-        otherTeam(next.innings[next.currentInningsIndex].battingTeam);
+      let battingTeam;
+
+      if (next.format === "limited" && nextIndex >= 2) {
+        battingTeam = nextIndex % 2 === 0 ? next.battingFirst : otherTeam(next.battingFirst);
+      } else {
+        battingTeam =
+          order[nextIndex] ||
+          otherTeam(next.innings[next.currentInningsIndex].battingTeam);
+      }
+
       const bowlingTeam = otherTeam(battingTeam);
       const oversLimit =
-        next.format === "test" ? null : Number(config.overs || 1);
+        next.format === "test" ? null : nextIndex >= 2 ? 1 : Number(config.overs || 1);
       next.innings.push(
         makeInnings({
           battingTeam,
@@ -1421,6 +1454,42 @@ export default function ModernCricketScoringApp() {
     setScreen("inningsSetup");
     setTab("score");
     setSelectedScorecardInningsIndex(match.currentInningsIndex + 1);
+  }
+
+  function startSuperOver() {
+    if (!match || publicMode || matchOver || !canOfferSuperOver) return;
+    snapshot();
+    let setupForm = { striker: "", nonStriker: "", bowler: "" };
+    let newIndex = match.currentInningsIndex + 1;
+
+    setMatch((prev) => {
+      const next = structuredClone(prev);
+      newIndex = next.currentInningsIndex + 1;
+      const battingTeam = next.battingFirst;
+      const bowlingTeam = otherTeam(battingTeam);
+      next.maxInnings = Math.max(next.maxInnings || 2, newIndex + 2);
+      next.superOversPlayed = (next.superOversPlayed || 0) + 1;
+      next.innings.push(
+        makeInnings({
+          battingTeam,
+          bowlingTeam,
+          oversLimit: 1,
+          teams: next.teams,
+        }),
+      );
+      next.currentInningsIndex = newIndex;
+      setupForm = {
+        striker: next.teams[battingTeam].players[0]?.name || "",
+        nonStriker: next.teams[battingTeam].players[1]?.name || "",
+        bowler: next.teams[bowlingTeam].players[0]?.name || "",
+      };
+      return next;
+    });
+
+    setInningsSetupForm(setupForm);
+    setScreen("inningsSetup");
+    setTab("score");
+    setSelectedScorecardInningsIndex(newIndex);
   }
 
   function declareInnings() {
@@ -1862,27 +1931,6 @@ export default function ModernCricketScoringApp() {
                     title="Baby overs allowed"
                     desc="On by default."
                   />
-                  <label className="rounded-2xl bg-[#242424] p-4 ring-1 ring-[#2F3338]">
-                    <span className="font-black block">
-                      Baby overs per innings
-                    </span>
-                    <input
-                      type="number"
-                      min="1"
-                      disabled={!config.rules.babyOversAllowed}
-                      className="mt-2 w-full rounded-2xl bg-[#181818] border border-[#2F3338] p-3"
-                      value={config.rules.babyOversPerInnings}
-                      onChange={(e) =>
-                        setConfig({
-                          ...config,
-                          rules: {
-                            ...config.rules,
-                            babyOversPerInnings: Number(e.target.value),
-                          },
-                        })
-                      }
-                    />
-                  </label>
                 </div>
               </div>
               <div className="mt-6 rounded-3xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338]">
@@ -2447,6 +2495,15 @@ export default function ModernCricketScoringApp() {
                               Start next innings
                             </button>
                           )}
+                          {canOfferSuperOver && (
+                            <button
+                              disabled={publicMode}
+                              onClick={startSuperOver}
+                              className="rounded-2xl bg-[#2D9CDB] text-white px-4 py-3 font-black"
+                            >
+                              Play Super Over
+                            </button>
+                          )}
                           <button
                             disabled={publicMode}
                             onClick={endMatch}
@@ -2902,10 +2959,7 @@ export default function ModernCricketScoringApp() {
                   {match.followOnEnforced ? "Enforced" : "Not enforced"}
                 </p>
                 <p className="text-sm text-[#B5B5B5]">
-                  Baby overs:{" "}
-                  {match.rules.babyOversAllowed
-                    ? `${match.rules.babyOversPerInnings} per innings`
-                    : "Off"}
+                  Baby overs: {match.rules.babyOversAllowed ? "On" : "Off"}
                 </p>
               </div>
               <button
