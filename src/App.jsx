@@ -19,7 +19,7 @@ import {
   Baby,
   Flag,
 } from "lucide-react";
-const APP_VERSION = "v4.2";
+const APP_VERSION = "v4.3";
 const ENABLE_AUTH = import.meta.env.VITE_ENABLE_AUTH === "true";
 const APP_NAME = "RCC Scoring";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -1907,139 +1907,225 @@ export default function ModernCricketScoringApp() {
     return lines;
   }
 
-  function getShareCardLines() {
-    if (!match) return [];
-    const topPerformers = getTopPerformers(3);
-    const bestPerformer = topPerformers[0];
-    const lines = [];
+  function getCanvasBattingRows(inn) {
+    if (!inn || !match) return [];
+    const data = inn.batStats || {};
+    const order = inn.batterOrder || [];
+    const entries = Object.entries(data);
+    const rows = [
+      ...order
+        .map((name) => [name, data?.[name]])
+        .filter(([, stat]) => Boolean(stat)),
+      ...entries.filter(([name]) => !order.includes(name)),
+    ];
 
-    lines.push({ kind: "title", text: match.name || "RCC Match" });
-    lines.push({ kind: "sub", text: `${match.teams.a.name} vs ${match.teams.b.name}` });
-    lines.push({ kind: "gap" });
+    return rows.map(([name, s]) => {
+      const didNotBat = !order.includes(name) && !s.runs && !s.balls;
+      return {
+        batter: name + (s.out || didNotBat ? "" : "*"),
+        howOut: s.out
+          ? s.dismissal || "out"
+          : didNotBat
+            ? "did not bat"
+            : s.extra
+              ? "extra batter"
+              : "not out",
+        runs: String(s.runs ?? 0),
+        balls: String(s.balls ?? 0),
+        fours: String(s.fours ?? 0),
+        sixes: String(s.sixes ?? 0),
+        sr: s.balls ? ((s.runs / s.balls) * 100).toFixed(1) : "—",
+      };
+    });
+  }
 
-    match.innings.forEach((inn, index) => {
-      const teamName = match.teams[inn.battingTeam]?.name || "Team";
-      const flags = [inn.isSuperOver ? `Super Over ${inn.superOverNumber || ""}` : `Innings ${index + 1}`];
-      if (inn.declared) flags.push("declared");
-      lines.push({
-        kind: "innings",
-        text: `${flags.join(" · ")}: ${teamName} ${inn.runs}/${inn.wickets} (${inningsOversText(inn)} ov)`,
-      });
+  function getCanvasBowlingRows(inn) {
+    if (!inn) return [];
+    return Object.entries(inn.bowlStats || {}).map(([name, s]) => ({
+      bowler: name,
+      overs: ballsToOvers(s.balls),
+      runs: String(s.runs ?? 0),
+      wickets: String(s.wickets ?? 0),
+      econ: economyText(s.runs, s.balls),
+      wides: String(s.wides ?? 0),
+      noBalls: String(s.noBalls ?? 0),
+    }));
+  }
+
+  function drawCanvasTable(ctx, x, y, width, columns, rows, options = {}) {
+    const headerHeight = options.headerHeight || 34;
+    const rowHeight = options.rowHeight || 30;
+    const paddingX = options.paddingX || 10;
+    const font = options.font || "600 18px Arial, sans-serif";
+    const headerFont = options.headerFont || "800 17px Arial, sans-serif";
+    const lineColor = options.lineColor || "rgba(255,255,255,0.08)";
+    const textColor = options.textColor || "#F5F5F5";
+    const mutedColor = options.mutedColor || "#B5B5B5";
+
+    drawRoundedRect(ctx, x, y, width, headerHeight + rows.length * rowHeight + 10, 18);
+    ctx.fillStyle = "rgba(255,255,255,0.03)";
+    ctx.fill();
+
+    let cursor = x;
+    const absoluteWidths = columns.map((c) => width * c.w);
+
+    ctx.font = headerFont;
+    ctx.fillStyle = mutedColor;
+    columns.forEach((col, idx) => {
+      const colWidth = absoluteWidths[idx];
+      const align = col.align || "left";
+      const text = col.label;
+      const tx = align === "right" ? cursor + colWidth - paddingX : cursor + paddingX;
+      ctx.textAlign = align === "right" ? "right" : "left";
+      ctx.fillText(text, tx, y + 23);
+      cursor += colWidth;
     });
 
-    lines.push({ kind: "gap" });
-    lines.push({ kind: "result", text: match.status === "completed" ? match.result || getMatchResult(match) : resultText || "Match in progress" });
+    ctx.strokeStyle = lineColor;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, y + headerHeight);
+    ctx.lineTo(x + width, y + headerHeight);
+    ctx.stroke();
 
-    if (topPerformers.length) {
-      lines.push({ kind: "gap" });
-      lines.push({ kind: "section", text: "Top performers" });
-      topPerformers.forEach((player, index) => {
-        lines.push({ kind: "normal", text: `${index + 1}. ${player.name} — ${playerPerformanceLine(player)}` });
+    ctx.font = font;
+    rows.forEach((row, rowIndex) => {
+      const rowY = y + headerHeight + rowIndex * rowHeight;
+      let cx = x;
+      columns.forEach((col, idx) => {
+        const colWidth = absoluteWidths[idx];
+        const align = col.align || "left";
+        ctx.textAlign = align === "right" ? "right" : "left";
+        ctx.fillStyle = col.key === "howOut" ? mutedColor : textColor;
+        const raw = String(row[col.key] ?? "");
+        const fitted = truncateText(ctx, raw, colWidth - paddingX * 2);
+        const tx = align === "right" ? cx + colWidth - paddingX : cx + paddingX;
+        ctx.fillText(fitted, tx, rowY + 21);
+        cx += colWidth;
       });
-    }
+      ctx.strokeStyle = lineColor;
+      ctx.beginPath();
+      ctx.moveTo(x, rowY + rowHeight);
+      ctx.lineTo(x + width, rowY + rowHeight);
+      ctx.stroke();
+    });
 
-    if (bestPerformer) {
-      lines.push({ kind: "gap" });
-      lines.push({ kind: "motm", text: `Man of the Match: ${bestPerformer.name}` });
-    }
-
-    return lines;
+    ctx.textAlign = "left";
+    return headerHeight + rows.length * rowHeight + 10;
   }
 
   function makeScorecardImageBlob() {
     if (!match) return Promise.resolve(null);
 
+    const inningsBlocks = match.innings.map((inn, index) => {
+      const battingRows = getCanvasBattingRows(inn);
+      const bowlingRows = getCanvasBowlingRows(inn);
+      const teamName = match.teams[inn.battingTeam]?.name || "Team";
+      const bowlingTeamName = match.teams[inn.bowlingTeam]?.name || "Team";
+      const label = inn.isSuperOver
+        ? `Super Over ${inn.superOverNumber || ""}`.trim()
+        : `Innings ${index + 1}`;
+      const totalText = `${teamName} ${inn.runs}/${inn.wickets}${inn.declared ? " dec" : ""} (${inningsOversText(inn)} ov)`;
+      const blockHeight = 74 + 24 + (34 + battingRows.length * 30 + 10) + 20 + 24 + (34 + bowlingRows.length * 30 + 10) + 26;
+      return { inn, battingRows, bowlingRows, teamName, bowlingTeamName, label, totalText, blockHeight };
+    });
+
+    const width = 1400;
+    const height = Math.max(900, 240 + inningsBlocks.reduce((sum, b) => sum + b.blockHeight + 24, 0) + 70);
     const canvas = document.createElement("canvas");
-    const width = 1080;
-    const lines = getShareCardLines();
-    const normalLineHeight = 42;
-    const height = Math.max(980, 260 + lines.length * normalLineHeight + 120);
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext("2d");
     if (!ctx) return Promise.resolve(null);
 
     const gradient = ctx.createLinearGradient(0, 0, width, height);
-    gradient.addColorStop(0, "#06110F");
+    gradient.addColorStop(0, "#081312");
     gradient.addColorStop(0.45, "#121212");
-    gradient.addColorStop(1, "#1B1214");
+    gradient.addColorStop(1, "#171C23");
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, width, height);
 
-    ctx.fillStyle = "rgba(0, 194, 168, 0.18)";
+    ctx.fillStyle = "rgba(0, 194, 168, 0.12)";
     ctx.beginPath();
-    ctx.arc(950, 90, 210, 0, Math.PI * 2);
+    ctx.arc(width - 70, 100, 240, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = "rgba(193, 18, 31, 0.16)";
+    ctx.fillStyle = "rgba(193, 18, 31, 0.10)";
     ctx.beginPath();
-    ctx.arc(80, height - 80, 240, 0, Math.PI * 2);
+    ctx.arc(80, height - 80, 220, 0, Math.PI * 2);
     ctx.fill();
 
-    drawRoundedRect(ctx, 54, 54, width - 108, height - 108, 46);
-    ctx.fillStyle = "rgba(30, 30, 30, 0.92)";
+    drawRoundedRect(ctx, 36, 36, width - 72, height - 72, 34);
+    ctx.fillStyle = "rgba(30, 30, 30, 0.95)";
     ctx.fill();
-    ctx.strokeStyle = "rgba(0, 224, 196, 0.35)";
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(0, 224, 196, 0.28)";
+    ctx.lineWidth = 2;
     ctx.stroke();
 
     ctx.fillStyle = "#00E0C4";
-    ctx.font = "900 30px Arial, sans-serif";
-    ctx.fillText("RCC SCORING", 88, 112);
+    ctx.font = "900 26px Arial, sans-serif";
+    ctx.fillText("RCC SCORING · SCORECARDS", 72, 90);
 
     ctx.fillStyle = "#F5F5F5";
-    ctx.font = "900 58px Arial, sans-serif";
-    ctx.fillText(truncateText(ctx, match.name || "RCC Match", width - 176), 88, 184);
+    ctx.font = "900 52px Arial, sans-serif";
+    ctx.fillText(truncateText(ctx, match.name || "RCC Match", width - 144), 72, 150);
 
     ctx.fillStyle = "#B5B5B5";
-    ctx.font = "800 34px Arial, sans-serif";
-    ctx.fillText(truncateText(ctx, `${match.teams.a.name} vs ${match.teams.b.name}`, width - 176), 88, 236);
+    ctx.font = "800 28px Arial, sans-serif";
+    ctx.fillText(truncateText(ctx, `${match.teams.a.name} vs ${match.teams.b.name}`, width - 144), 72, 192);
 
-    let y = 300;
-    const maxTextWidth = width - 176;
+    ctx.fillStyle = "#B9FFF3";
+    ctx.font = "900 28px Arial, sans-serif";
+    ctx.fillText(truncateText(ctx, `Result: ${match.status === "completed" ? match.result || getMatchResult(match) : resultText || "Match in progress"}`, width - 144), 72, 232);
 
-    lines.slice(3).forEach((line) => {
-      if (line.kind === "gap") {
-        y += 20;
-        return;
-      }
+    let y = 270;
+    const blockX = 64;
+    const blockWidth = width - 128;
+    const battingColumns = [
+      { key: "batter", label: "Batter", w: 0.20 },
+      { key: "howOut", label: "How out", w: 0.34 },
+      { key: "runs", label: "R", w: 0.07, align: "right" },
+      { key: "balls", label: "B", w: 0.07, align: "right" },
+      { key: "fours", label: "4s", w: 0.07, align: "right" },
+      { key: "sixes", label: "6s", w: 0.07, align: "right" },
+      { key: "sr", label: "SR", w: 0.08, align: "right" },
+    ];
+    const bowlingColumns = [
+      { key: "bowler", label: "Bowler", w: 0.28 },
+      { key: "overs", label: "O", w: 0.10, align: "right" },
+      { key: "runs", label: "R", w: 0.10, align: "right" },
+      { key: "wickets", label: "W", w: 0.10, align: "right" },
+      { key: "econ", label: "Econ", w: 0.14, align: "right" },
+      { key: "wides", label: "Wd", w: 0.10, align: "right" },
+      { key: "noBalls", label: "Nb", w: 0.10, align: "right" },
+    ];
 
-      if (line.kind === "result") {
-        drawRoundedRect(ctx, 88, y - 34, width - 176, 72, 24);
-        ctx.fillStyle = "rgba(0, 194, 168, 0.16)";
-        ctx.fill();
-        ctx.fillStyle = "#B9FFF3";
-        ctx.font = "900 32px Arial, sans-serif";
-        ctx.fillText(truncateText(ctx, line.text, maxTextWidth - 38), 108, y + 12);
-        y += 96;
-        return;
-      }
+    inningsBlocks.forEach((block) => {
+      drawRoundedRect(ctx, blockX, y, blockWidth, block.blockHeight, 28);
+      ctx.fillStyle = "rgba(255,255,255,0.03)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.06)";
+      ctx.stroke();
 
-      if (line.kind === "section") {
-        ctx.fillStyle = "#00E0C4";
-        ctx.font = "900 30px Arial, sans-serif";
-        ctx.fillText(line.text, 88, y);
-        y += 44;
-        return;
-      }
+      ctx.fillStyle = "#00E0C4";
+      ctx.font = "900 24px Arial, sans-serif";
+      ctx.fillText(block.label, blockX + 24, y + 34);
 
-      if (line.kind === "motm") {
-        drawRoundedRect(ctx, 88, y - 34, width - 176, 68, 24);
-        ctx.fillStyle = "rgba(255, 176, 32, 0.18)";
-        ctx.fill();
-        ctx.fillStyle = "#FFE082";
-        ctx.font = "900 30px Arial, sans-serif";
-        ctx.fillText(truncateText(ctx, line.text, maxTextWidth - 38), 108, y + 10);
-        y += 86;
-        return;
-      }
+      ctx.fillStyle = "#F5F5F5";
+      ctx.font = "900 30px Arial, sans-serif";
+      ctx.fillText(truncateText(ctx, block.totalText, blockWidth - 48), blockX + 24, y + 68);
 
-      ctx.fillStyle = line.kind === "innings" ? "#F5F5F5" : "#D4D4D4";
-      ctx.font = line.kind === "innings" ? "900 30px Arial, sans-serif" : "700 27px Arial, sans-serif";
-      const wrapped = wrapCanvasText(ctx, line.text, maxTextWidth);
-      wrapped.slice(0, 2).forEach((wrappedLine) => {
-        ctx.fillText(wrappedLine, 88, y);
-        y += line.kind === "innings" ? 42 : 38;
-      });
+      ctx.fillStyle = "#9FE7DD";
+      ctx.font = "800 20px Arial, sans-serif";
+      ctx.fillText(`${block.teamName} batting`, blockX + 24, y + 98);
+      let used = drawCanvasTable(ctx, blockX + 20, y + 112, blockWidth - 40, battingColumns, block.battingRows, { rowHeight: 30, headerHeight: 34, font: "600 17px Arial, sans-serif", headerFont: "800 16px Arial, sans-serif" });
+
+      let by = y + 112 + used + 26;
+      ctx.fillStyle = "#9FE7DD";
+      ctx.font = "800 20px Arial, sans-serif";
+      ctx.fillText(`${block.bowlingTeamName} bowling`, blockX + 24, by);
+      drawCanvasTable(ctx, blockX + 20, by + 14, blockWidth - 40, bowlingColumns, block.bowlingRows, { rowHeight: 30, headerHeight: 34, font: "600 17px Arial, sans-serif", headerFont: "800 16px Arial, sans-serif" });
+
+      y += block.blockHeight + 24;
     });
 
     return new Promise((resolve) => canvas.toBlob(resolve, "image/png", 0.95));
