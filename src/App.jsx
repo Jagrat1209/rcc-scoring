@@ -19,7 +19,7 @@ import {
   Baby,
   Flag,
 } from "lucide-react";
-const APP_VERSION = "v3.4";
+const APP_VERSION = "v4.0";
 const ENABLE_AUTH = import.meta.env.VITE_ENABLE_AUTH === "true";
 const APP_NAME = "RCC Scoring";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -137,6 +137,24 @@ function formatLabel(format, overs) {
   if (format === "test") return "Test";
   if (format === "limitedDouble") return `${overs || "Limited"} overs · double innings`;
   return `${overs || "Limited"} overs`;
+}
+function getBabyOversUsed(match) {
+  return (match?.innings || []).reduce((sum, inn) => sum + Number(inn.babyOversUsed || 0), 0);
+}
+function isPowerplayOver(match, inn) {
+  if (!match || !inn || match.format === "test") return false;
+  const compulsory = Number(match.powerplayOvers || 0);
+  return inn.completedOvers < compulsory || Boolean(inn.currentOverIsBattingPowerplay);
+}
+function powerplayLabel(match, inn) {
+  if (!isPowerplayOver(match, inn)) return "";
+  if (inn.currentOverIsBattingPowerplay && inn.completedOvers >= Number(match.powerplayOvers || 0)) {
+    return "Batting Powerplay ON";
+  }
+  return "Powerplay ON";
+}
+function economyText(runs, balls) {
+  return balls ? (runs / (balls / 6)).toFixed(2) : "—";
 }
 function hasExtraWicket(match, teamId) {
   return Boolean(
@@ -327,12 +345,15 @@ function makeInnings({ battingTeam, bowlingTeam, oversLimit, teams }) {
     currentOverIsBaby: false,
     babyOverDone: false,
     babyOversUsed: 0,
+    currentOverIsBattingPowerplay: false,
+    battingPowerplayOversUsed: 0,
     extras: { wd: 0, nb: 0, b: 0, lb: 0 },
     oversLimit,
     declared: false,
     legalEvents: [],
     currentOverEvents: [],
     timeline: [],
+    milestones: [],
     batStats: emptyBatStats(teams[battingTeam].players),
     batterOrder: [],
     bowlStats: emptyBowlStats(teams[bowlingTeam].players),
@@ -418,7 +439,7 @@ function PlayerCard({
           type="button"
           disabled={from === "a"}
           onClick={() => onMove(player.id, "a")}
-          className="rounded-2xl bg-[#00C2A8] px-3 py-3 text-sm font-black text-[#F5F5F5] disabled:opacity-30"
+          className="rounded-2xl bg-[#00C2A8] px-4 py-4 text-base font-black text-[#F5F5F5] disabled:opacity-30"
         >
           {teamAName || "Team A"}
         </button>
@@ -426,7 +447,7 @@ function PlayerCard({
           type="button"
           disabled={from === "b"}
           onClick={() => onMove(player.id, "b")}
-          className="rounded-2xl bg-amber-400 px-3 py-3 text-sm font-black text-[#F5F5F5] disabled:opacity-30"
+          className="rounded-2xl bg-amber-400 px-4 py-4 text-base font-black text-[#F5F5F5] disabled:opacity-30"
         >
           {teamBName || "Team B"}
         </button>
@@ -434,7 +455,7 @@ function PlayerCard({
           type="button"
           disabled={from === "pool"}
           onClick={() => onMove(player.id, "pool")}
-          className="rounded-2xl bg-[#2A2A2A] px-3 py-3 text-sm font-black disabled:opacity-30"
+          className="rounded-2xl bg-[#2A2A2A] px-4 py-4 text-base font-black disabled:opacity-30"
         >
           Pool
         </button>
@@ -560,6 +581,7 @@ function StatsTable({ title, type, data, battingOrder = [] }) {
               <th>O</th>
               <th>R</th>
               <th>W</th>
+              <th>Econ</th>
               <th>Wd</th>
               <th>Nb</th>
             </tr>
@@ -598,6 +620,7 @@ function StatsTable({ title, type, data, battingOrder = [] }) {
                 <td>{ballsToOvers(s.balls)}</td>
                 <td>{s.runs}</td>
                 <td>{s.wickets}</td>
+                <td>{economyText(s.runs, s.balls)}</td>
                 <td>{s.wides}</td>
                 <td>{s.noBalls}</td>
               </tr>
@@ -683,6 +706,8 @@ export default function ModernCricketScoringApp() {
   const [tab, setTab] = useState("score");
   const [darkMode] = useState(true);
   const [newPlayer, setNewPlayer] = useState("");
+  const [midMatchPlayer, setMidMatchPlayer] = useState("");
+  const [midMatchTeam, setMidMatchTeam] = useState("a");
   const [teamBank, setTeamBank] = useState([]);
   const [wicketPanelOpen, setWicketPanelOpen] = useState(false);
   const [wicketType, setWicketType] = useState("bowled");
@@ -716,6 +741,10 @@ export default function ModernCricketScoringApp() {
       lbw: false,
       byesAllowed: false,
       babyOversAllowed: true,
+      babyOversLimited: false,
+      babyOversLimit: 2,
+      bigBashPowerplay: false,
+      battingPowerplayOvers: 1,
     },
   });
   const [match, setMatch] = useState(null);
@@ -847,9 +876,27 @@ export default function ModernCricketScoringApp() {
       followOnLead >= followOnThresholdRuns &&
       followOnThresholdRuns > 0,
   );
+  const babyOversUsedTotal = getBabyOversUsed(match);
+  const babyOversRemaining = match?.rules?.babyOversLimited
+    ? Math.max(Number(match.rules.babyOversLimit || 0) - babyOversUsedTotal, 0)
+    : Infinity;
   const canCallBabyOver = Boolean(
     match?.rules?.babyOversAllowed &&
     currentInnings?.currentOverBalls === 0 &&
+    !currentInnings?.currentOverIsBaby &&
+    !inningsOver &&
+    !matchOver &&
+    (!match.rules.babyOversLimited || babyOversRemaining > 0),
+  );
+  const isCurrentPowerplay = isPowerplayOver(match, currentInnings);
+  const canCallBattingPowerplay = Boolean(
+    match?.rules?.bigBashPowerplay &&
+    currentInnings &&
+    match.format !== "test" &&
+    currentInnings.currentOverBalls === 0 &&
+    !currentInnings.currentOverIsBattingPowerplay &&
+    currentInnings.completedOvers >= Number(match.powerplayOvers || 0) &&
+    currentInnings.battingPowerplayOversUsed < Number(match.rules.battingPowerplayOvers || 0) &&
     !inningsOver &&
     !matchOver,
   );
@@ -1109,6 +1156,7 @@ export default function ModernCricketScoringApp() {
       version: APP_VERSION,
       format: config.format,
       battingFirst: config.battingFirst,
+      powerplayOvers: config.format === "test" ? 0 : Number(config.powerplayOvers || 0),
       followOnEnforced: false,
       followOnThresholdPct: Number(config.followOnThresholdPct || 50),
       inningsPerTeam: isDoubleInningsFormat(config.format) ? 2 : 1,
@@ -1190,6 +1238,7 @@ export default function ModernCricketScoringApp() {
     inn.currentOverTarget = 6;
     inn.currentOverIsBaby = false;
     inn.babyOverDone = false;
+    inn.currentOverIsBattingPowerplay = false;
     inn.currentOverEvents = [];
     inn.lastCompletedOverBowler = finished;
     inn.bowler = "";
@@ -1202,6 +1251,14 @@ export default function ModernCricketScoringApp() {
       inn.currentOverIsBaby = true;
       inn.currentOverTarget = 3;
       inn.babyOversUsed += 1;
+    });
+  }
+  function callBattingPowerplay() {
+    if (!canCallBattingPowerplay) return;
+    snapshot();
+    updateCurrentInnings((inn) => {
+      inn.currentOverIsBattingPowerplay = true;
+      inn.battingPowerplayOversUsed = Number(inn.battingPowerplayOversUsed || 0) + 1;
     });
   }
   function endBabyOver() {
@@ -1292,6 +1349,8 @@ export default function ModernCricketScoringApp() {
             ? runs
             : 0;
       const totalRuns = battingRuns + extraRuns;
+      const batterBeforeRuns = striker && inn.batStats[striker] ? inn.batStats[striker].runs || 0 : 0;
+      const bowlerBeforeWickets = bowler && inn.bowlStats[bowler] ? inn.bowlStats[bowler].wickets || 0 : 0;
 
       inn.runs += totalRuns;
 
@@ -1322,8 +1381,9 @@ export default function ModernCricketScoringApp() {
           if (runs === 6) inn.batStats[striker].sixes += 1;
         }
 
-        if (type === "nb" && battingRuns > 0) {
+        if (type === "nb") {
           inn.batStats[striker].runs += battingRuns;
+          inn.batStats[striker].balls += 1;
           if (runs === 4) inn.batStats[striker].fours += 1;
           if (runs === 6) inn.batStats[striker].sixes += 1;
         }
@@ -1356,6 +1416,30 @@ export default function ModernCricketScoringApp() {
       if (isWicket) {
         inn.wickets += 1;
         replaceOutBatter(inn, next, outBatter, nextBatterName);
+      }
+
+      if (!Array.isArray(inn.milestones)) inn.milestones = [];
+      if (striker && inn.batStats[striker]) {
+        [25, 50, 100].forEach((mark) => {
+          if (batterBeforeRuns < mark && inn.batStats[striker].runs >= mark) {
+            inn.milestones.unshift({
+              id: uid(),
+              text: `🎉 ${striker} reached ${mark} runs`,
+              at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            });
+          }
+        });
+      }
+      if (bowler && inn.bowlStats[bowler]) {
+        [2, 3, 5].forEach((mark) => {
+          if (bowlerBeforeWickets < mark && inn.bowlStats[bowler].wickets >= mark) {
+            inn.milestones.unshift({
+              id: uid(),
+              text: `🔥 ${bowler} took ${mark} wickets`,
+              at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            });
+          }
+        });
       }
 
       const event = {
@@ -1451,6 +1535,28 @@ export default function ModernCricketScoringApp() {
     setWicketFielder("");
     setWicketNextBatter("");
     setWicketOutBatter("striker");
+  }
+
+  function addPlayerDuringMatch() {
+    const name = cleanName(midMatchPlayer);
+    if (!match || publicMode || !name) return;
+    snapshot();
+    setMatch((prev) => {
+      const next = structuredClone(prev);
+      const teamId = midMatchTeam === "b" ? "b" : "a";
+      const exists = next.teams[teamId].players.some((p) => p.name.toLowerCase() === name.toLowerCase());
+      if (!exists) next.teams[teamId].players.push(makePlayer(name));
+      next.innings.forEach((inn) => {
+        if (inn.battingTeam === teamId && !inn.batStats[name]) {
+          inn.batStats[name] = { runs: 0, balls: 0, fours: 0, sixes: 0, out: false, dismissal: "", extra: false };
+        }
+        if (inn.bowlingTeam === teamId && !inn.bowlStats[name]) {
+          inn.bowlStats[name] = { balls: 0, runs: 0, wickets: 0, wides: 0, noBalls: 0 };
+        }
+      });
+      return next;
+    });
+    setMidMatchPlayer("");
   }
 
   function startNextInnings(options = {}) {
@@ -1904,7 +2010,7 @@ export default function ModernCricketScoringApp() {
                   </div>
                 </div>
                 <div className="md:col-span-2 rounded-2xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338]">
-                  <span className={`text-sm ${setupMuted}`}>Powerplay overs</span>
+                  <span className={`text-sm ${setupMuted}`}>Compulsory powerplay overs</span>
                   <div className="mt-3 grid grid-cols-5 sm:grid-cols-10 gap-2">
                     {Array.from({ length: Number(config.overs || 0) + 1 }, (_, i) => i).map((n) => (
                       <button
@@ -1922,6 +2028,42 @@ export default function ModernCricketScoringApp() {
                       </button>
                     ))}
                   </div>
+                  {config.format !== "test" && (
+                    <div className="mt-4 rounded-2xl bg-[#162029] p-4 ring-1 ring-[#2D9CDB]/30">
+                      <RuleCheck
+                        checked={config.rules.bigBashPowerplay}
+                        onChange={(v) =>
+                          setConfig({
+                            ...config,
+                            rules: { ...config.rules, bigBashPowerplay: v },
+                          })
+                        }
+                        title="Big Bash powerplay mode"
+                        desc="Compulsory opening powerplay plus optional batting-team powerplay calls later."
+                      />
+                      {config.rules.bigBashPowerplay && (
+                        <div className="mt-4">
+                          <span className={`text-sm ${setupMuted}`}>Batting powerplay calls allowed</span>
+                          <div className="mt-3 grid grid-cols-5 gap-2">
+                            {Array.from({ length: Math.max(Number(config.overs || 1), 1) + 1 }, (_, i) => i).map((n) => (
+                              <button
+                                key={n}
+                                onClick={() =>
+                                  setConfig({
+                                    ...config,
+                                    rules: { ...config.rules, battingPowerplayOvers: n },
+                                  })
+                                }
+                                className={`rounded-2xl px-3 py-3 text-sm font-black ${Number(config.rules.battingPowerplayOvers || 0) === n ? "bg-[#2D9CDB] text-white" : "bg-[#242424] text-[#F5F5F5]"}`}
+                              >
+                                {n}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
                 {config.format === "test" && (
                   <div className="md:col-span-2 rounded-2xl bg-[#241C10] p-4 ring-1 ring-[#FFB020]/30">
@@ -1995,17 +2137,55 @@ export default function ModernCricketScoringApp() {
                     title="Byes allowed"
                     desc="Off by default."
                   />
-                  <RuleCheck
-                    checked={config.rules.babyOversAllowed}
-                    onChange={(v) =>
-                      setConfig({
-                        ...config,
-                        rules: { ...config.rules, babyOversAllowed: v },
-                      })
-                    }
-                    title="Baby overs allowed"
-                    desc="On by default."
-                  />
+                  <div className="rounded-2xl bg-[#242424] p-4 ring-1 ring-[#2F3338]">
+                    <RuleCheck
+                      checked={config.rules.babyOversAllowed}
+                      onChange={(v) =>
+                        setConfig({
+                          ...config,
+                          rules: { ...config.rules, babyOversAllowed: v },
+                        })
+                      }
+                      title="Baby overs allowed"
+                      desc="On by default."
+                    />
+                    {config.rules.babyOversAllowed && (
+                      <div className="mt-3 space-y-3">
+                        <RuleCheck
+                          checked={config.rules.babyOversLimited}
+                          onChange={(v) =>
+                            setConfig({
+                              ...config,
+                              rules: { ...config.rules, babyOversLimited: v },
+                            })
+                          }
+                          title="Limit baby over calls"
+                          desc="Use this when only a fixed number of baby overs are allowed in the full match."
+                        />
+                        {config.rules.babyOversLimited && (
+                          <div>
+                            <p className="text-sm text-[#A3A3A3] mb-2">Baby over calls allowed in match</p>
+                            <div className="grid grid-cols-5 gap-2">
+                              {[1, 2, 3, 4, 5].map((n) => (
+                                <button
+                                  key={n}
+                                  onClick={() =>
+                                    setConfig({
+                                      ...config,
+                                      rules: { ...config.rules, babyOversLimit: n },
+                                    })
+                                  }
+                                  className={`rounded-2xl px-3 py-3 text-sm font-black ${Number(config.rules.babyOversLimit || 0) === n ? "bg-[#E91E63] text-white" : "bg-[#1E1E1E] text-[#F5F5F5]"}`}
+                                >
+                                  {n}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
               <div className="mt-6 rounded-3xl bg-[#1E1E1E] p-4 ring-1 ring-[#2F3338]">
@@ -2350,6 +2530,11 @@ export default function ModernCricketScoringApp() {
               <span className="rounded-full bg-[#00C2A8]/15 text-[#00E0C4] px-3 py-1 font-semibold">
                 Innings {match.currentInningsIndex + 1}/{maxInnings}
               </span>
+              {isCurrentPowerplay && (
+                <span className="rounded-full bg-[#2D9CDB]/20 text-[#7DD3FC] px-3 py-1 font-black">
+                  {powerplayLabel(match, currentInnings)}
+                </span>
+              )}
               {currentInnings.declared && (
                 <span className="rounded-full bg-[#F97316]/15 text-[#FDBA74] px-3 py-1 font-semibold">
                   Declared
@@ -2429,6 +2614,12 @@ export default function ModernCricketScoringApp() {
                       </p>
                     </div>
                   </div>
+                  {isCurrentPowerplay && (
+                    <div className="mt-3 inline-flex items-center gap-2 rounded-2xl bg-[#2D9CDB]/20 px-4 py-2 text-[#7DD3FC] ring-1 ring-[#2D9CDB]/40">
+                      <Zap size={18} />
+                      <span className="font-black">{powerplayLabel(match, currentInnings)}</span>
+                    </div>
+                  )}
                   {target && !matchOver && !inningsOver && (
                     <p className="mt-3 text-xl font-black text-[#FFE082]">
                       Target: {target} · Need{" "}
@@ -2526,6 +2717,16 @@ export default function ModernCricketScoringApp() {
                                 ? " (not allowed)"
                                 : ""}
                             </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {currentInnings.milestones?.length > 0 && (
+                      <div className="mb-4 rounded-2xl bg-[#2F2410] p-4 text-[#FFE082] ring-1 ring-[#FFB020]/30">
+                        <p className="font-black">Milestones</p>
+                        <div className="mt-2 space-y-1 text-sm font-bold">
+                          {currentInnings.milestones.slice(0, 3).map((m) => (
+                            <p key={m.id}>{m.text} <span className="text-[#A3A3A3]">· {m.at}</span></p>
                           ))}
                         </div>
                       </div>
@@ -2846,6 +3047,15 @@ export default function ModernCricketScoringApp() {
                       >
                         <RotateCcw size={17} /> Undo
                       </button>
+                      {canCallBattingPowerplay && (
+                        <button
+                          disabled={publicMode}
+                          onClick={callBattingPowerplay}
+                          className="rounded-2xl bg-[#2D9CDB] text-white px-4 py-3 font-black flex items-center gap-2"
+                        >
+                          <Zap size={17} /> Call batting powerplay
+                        </button>
+                      )}
                       {canCallBabyOver && (
                         <button
                           disabled={publicMode}
@@ -2853,6 +3063,7 @@ export default function ModernCricketScoringApp() {
                           className="rounded-2xl bg-[#E91E63] text-white px-4 py-3 font-black flex items-center gap-2"
                         >
                           <Baby size={17} /> Call baby over
+                          {match.rules.babyOversLimited ? ` (${babyOversRemaining} left)` : ""}
                         </button>
                       )}
                       {!inningsOver && !matchOver && (
@@ -2911,6 +3122,11 @@ export default function ModernCricketScoringApp() {
                         <b>Current over:</b> {currentInnings.currentOverBalls}/
                         {currentInnings.currentOverTarget}
                       </p>
+                      {isCurrentPowerplay && (
+                        <p className="rounded-2xl bg-[#2D9CDB]/15 p-2 text-[#7DD3FC] font-black">
+                          {powerplayLabel(match, currentInnings)}
+                        </p>
+                      )}
                     </div>
                   </aside>
                 </div>
@@ -3058,10 +3274,40 @@ export default function ModernCricketScoringApp() {
                 ))}
               </div>
               <div className="mt-4 rounded-3xl bg-[#242424] p-4">
+                <h3 className="font-black flex items-center gap-2"><UserPlus size={17} /> Add player mid-match</h3>
+                <input
+                  value={midMatchPlayer}
+                  onChange={(e) => setMidMatchPlayer(e.target.value)}
+                  placeholder="Player name"
+                  className="mt-3 w-full rounded-2xl border border-[#2F3338] p-3 text-sm font-bold outline-none"
+                />
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {["a", "b"].map((id) => (
+                    <button
+                      key={id}
+                      onClick={() => setMidMatchTeam(id)}
+                      className={`rounded-2xl px-3 py-3 text-sm font-black ${midMatchTeam === id ? "bg-[#00C2A8] text-[#06110F]" : "bg-[#1E1E1E] text-[#F5F5F5]"}`}
+                    >
+                      {match.teams[id].name}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  disabled={publicMode || !cleanName(midMatchPlayer)}
+                  onClick={addPlayerDuringMatch}
+                  className="mt-3 w-full rounded-2xl bg-[#00C2A8] text-[#06110F] px-4 py-3 font-black disabled:opacity-40"
+                >
+                  Add player
+                </button>
+              </div>
+              <div className="mt-4 rounded-3xl bg-[#242424] p-4">
                 <h3 className="font-black">Rules</h3>
                 <p className="text-sm text-[#B5B5B5]">
                   Format:{" "}
                   {formatLabel(match.format, match.innings[0]?.oversLimit)}
+                </p>
+                <p className="text-sm text-[#B5B5B5]">
+                  Powerplay: {match.format === "test" ? "N/A" : `${match.powerplayOvers || 0} compulsory${match.rules.bigBashPowerplay ? ` + ${match.rules.battingPowerplayOvers || 0} batting call(s)` : ""}`}
                 </p>
                 <p className="text-sm text-[#B5B5B5]">
                   Follow-on:{" "}
@@ -3072,7 +3318,7 @@ export default function ModernCricketScoringApp() {
                     : "N/A"}
                 </p>
                 <p className="text-sm text-[#B5B5B5]">
-                  Baby overs: {match.rules.babyOversAllowed ? "On" : "Off"}
+                  Baby overs: {match.rules.babyOversAllowed ? match.rules.babyOversLimited ? `On · ${getBabyOversUsed(match)}/${match.rules.babyOversLimit || 0} used` : "On · unlimited" : "Off"}
                 </p>
               </div>
               <button
