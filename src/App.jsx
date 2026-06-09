@@ -19,7 +19,7 @@ import {
   Baby,
   Flag,
 } from "lucide-react";
-const APP_VERSION = "v4.0";
+const APP_VERSION = "v4.2";
 const ENABLE_AUTH = import.meta.env.VITE_ENABLE_AUTH === "true";
 const APP_NAME = "RCC Scoring";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -596,14 +596,16 @@ function StatsTable({ title, type, data, battingOrder = [] }) {
               >
                 <td className="py-3 font-black text-base">
                   {name}
-                  {s.out ? "" : "*"}
+                  {s.out || (!battingOrder.includes(name) && !s.runs && !s.balls) ? "" : "*"}
                 </td>
                 <td className="pr-3 text-[#B5B5B5]">
                   {s.out
                     ? s.dismissal || "out"
-                    : s.extra
-                      ? "extra batter"
-                      : "not out"}
+                    : !battingOrder.includes(name) && !s.runs && !s.balls
+                      ? "did not bat"
+                      : s.extra
+                        ? "extra batter"
+                        : "not out"}
                 </td>
                 <td>{s.runs}</td>
                 <td>{s.balls}</td>
@@ -894,6 +896,7 @@ export default function ModernCricketScoringApp() {
     currentInnings &&
     match.format !== "test" &&
     currentInnings.currentOverBalls === 0 &&
+    !currentInnings.bowler &&
     !currentInnings.currentOverIsBattingPowerplay &&
     currentInnings.completedOvers >= Number(match.powerplayOvers || 0) &&
     currentInnings.battingPowerplayOversUsed < Number(match.rules.battingPowerplayOvers || 0) &&
@@ -1857,21 +1860,228 @@ export default function ModernCricketScoringApp() {
       );
     }
 
-    lines.push("");
-    lines.push("Scored on RCC Scoring");
-
     return lines.join("\n");
   }
 
-  async function copyMatchSummary() {
+  function truncateText(ctx, text, maxWidth) {
+    const raw = String(text || "");
+    if (ctx.measureText(raw).width <= maxWidth) return raw;
+    let out = raw;
+    while (out.length > 3 && ctx.measureText(`${out}...`).width > maxWidth) {
+      out = out.slice(0, -1);
+    }
+    return `${out}...`;
+  }
+
+  function drawRoundedRect(ctx, x, y, width, height, radius) {
+    const r = Math.min(radius, width / 2, height / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + width - r, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+    ctx.lineTo(x + width, y + height - r);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+    ctx.lineTo(x + r, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function wrapCanvasText(ctx, text, maxWidth) {
+    const words = String(text || "").split(" ");
+    const lines = [];
+    let line = "";
+
+    words.forEach((word) => {
+      const test = line ? `${line} ${word}` : word;
+      if (ctx.measureText(test).width > maxWidth && line) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = test;
+      }
+    });
+
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  function getShareCardLines() {
+    if (!match) return [];
+    const topPerformers = getTopPerformers(3);
+    const bestPerformer = topPerformers[0];
+    const lines = [];
+
+    lines.push({ kind: "title", text: match.name || "RCC Match" });
+    lines.push({ kind: "sub", text: `${match.teams.a.name} vs ${match.teams.b.name}` });
+    lines.push({ kind: "gap" });
+
+    match.innings.forEach((inn, index) => {
+      const teamName = match.teams[inn.battingTeam]?.name || "Team";
+      const flags = [inn.isSuperOver ? `Super Over ${inn.superOverNumber || ""}` : `Innings ${index + 1}`];
+      if (inn.declared) flags.push("declared");
+      lines.push({
+        kind: "innings",
+        text: `${flags.join(" · ")}: ${teamName} ${inn.runs}/${inn.wickets} (${inningsOversText(inn)} ov)`,
+      });
+    });
+
+    lines.push({ kind: "gap" });
+    lines.push({ kind: "result", text: match.status === "completed" ? match.result || getMatchResult(match) : resultText || "Match in progress" });
+
+    if (topPerformers.length) {
+      lines.push({ kind: "gap" });
+      lines.push({ kind: "section", text: "Top performers" });
+      topPerformers.forEach((player, index) => {
+        lines.push({ kind: "normal", text: `${index + 1}. ${player.name} — ${playerPerformanceLine(player)}` });
+      });
+    }
+
+    if (bestPerformer) {
+      lines.push({ kind: "gap" });
+      lines.push({ kind: "motm", text: `Man of the Match: ${bestPerformer.name}` });
+    }
+
+    return lines;
+  }
+
+  function makeScorecardImageBlob() {
+    if (!match) return Promise.resolve(null);
+
+    const canvas = document.createElement("canvas");
+    const width = 1080;
+    const lines = getShareCardLines();
+    const normalLineHeight = 42;
+    const height = Math.max(980, 260 + lines.length * normalLineHeight + 120);
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return Promise.resolve(null);
+
+    const gradient = ctx.createLinearGradient(0, 0, width, height);
+    gradient.addColorStop(0, "#06110F");
+    gradient.addColorStop(0.45, "#121212");
+    gradient.addColorStop(1, "#1B1214");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.fillStyle = "rgba(0, 194, 168, 0.18)";
+    ctx.beginPath();
+    ctx.arc(950, 90, 210, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(193, 18, 31, 0.16)";
+    ctx.beginPath();
+    ctx.arc(80, height - 80, 240, 0, Math.PI * 2);
+    ctx.fill();
+
+    drawRoundedRect(ctx, 54, 54, width - 108, height - 108, 46);
+    ctx.fillStyle = "rgba(30, 30, 30, 0.92)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0, 224, 196, 0.35)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = "#00E0C4";
+    ctx.font = "900 30px Arial, sans-serif";
+    ctx.fillText("RCC SCORING", 88, 112);
+
+    ctx.fillStyle = "#F5F5F5";
+    ctx.font = "900 58px Arial, sans-serif";
+    ctx.fillText(truncateText(ctx, match.name || "RCC Match", width - 176), 88, 184);
+
+    ctx.fillStyle = "#B5B5B5";
+    ctx.font = "800 34px Arial, sans-serif";
+    ctx.fillText(truncateText(ctx, `${match.teams.a.name} vs ${match.teams.b.name}`, width - 176), 88, 236);
+
+    let y = 300;
+    const maxTextWidth = width - 176;
+
+    lines.slice(3).forEach((line) => {
+      if (line.kind === "gap") {
+        y += 20;
+        return;
+      }
+
+      if (line.kind === "result") {
+        drawRoundedRect(ctx, 88, y - 34, width - 176, 72, 24);
+        ctx.fillStyle = "rgba(0, 194, 168, 0.16)";
+        ctx.fill();
+        ctx.fillStyle = "#B9FFF3";
+        ctx.font = "900 32px Arial, sans-serif";
+        ctx.fillText(truncateText(ctx, line.text, maxTextWidth - 38), 108, y + 12);
+        y += 96;
+        return;
+      }
+
+      if (line.kind === "section") {
+        ctx.fillStyle = "#00E0C4";
+        ctx.font = "900 30px Arial, sans-serif";
+        ctx.fillText(line.text, 88, y);
+        y += 44;
+        return;
+      }
+
+      if (line.kind === "motm") {
+        drawRoundedRect(ctx, 88, y - 34, width - 176, 68, 24);
+        ctx.fillStyle = "rgba(255, 176, 32, 0.18)";
+        ctx.fill();
+        ctx.fillStyle = "#FFE082";
+        ctx.font = "900 30px Arial, sans-serif";
+        ctx.fillText(truncateText(ctx, line.text, maxTextWidth - 38), 108, y + 10);
+        y += 86;
+        return;
+      }
+
+      ctx.fillStyle = line.kind === "innings" ? "#F5F5F5" : "#D4D4D4";
+      ctx.font = line.kind === "innings" ? "900 30px Arial, sans-serif" : "700 27px Arial, sans-serif";
+      const wrapped = wrapCanvasText(ctx, line.text, maxTextWidth);
+      wrapped.slice(0, 2).forEach((wrappedLine) => {
+        ctx.fillText(wrappedLine, 88, y);
+        y += line.kind === "innings" ? 42 : 38;
+      });
+    });
+
+    return new Promise((resolve) => canvas.toBlob(resolve, "image/png", 0.95));
+  }
+
+  async function shareMatchSummary() {
     const text = buildMatchSummaryText();
 
     try {
-      await navigator.clipboard.writeText(text);
+      const blob = await makeScorecardImageBlob();
+      const file = blob
+        ? new File([blob], `${(match?.name || "rcc-match").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-scorecard.png`, {
+            type: "image/png",
+          })
+        : null;
+
+      if (navigator.share && file && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({
+          title: match?.name || "RCC Match Summary",
+          text,
+          files: [file],
+        });
+      } else if (navigator.share) {
+        await navigator.share({
+          title: match?.name || "RCC Match Summary",
+          text,
+        });
+      } else {
+        await navigator.clipboard.writeText(text);
+        alert("Sharing is not supported on this device, so the match summary text was copied.");
+      }
+
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
-    } catch {
-      alert(text);
+    } catch (error) {
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1600);
+      } catch {
+        alert(text);
+      }
     }
   }
 
@@ -2563,12 +2773,7 @@ export default function ModernCricketScoringApp() {
               {publicMode ? <Lock size={17} /> : <Eye size={17} />}{" "}
               {publicMode ? "Scorer" : "Public"}
             </button>
-            <button
-              onClick={shareLink}
-              className="rounded-2xl bg-[#181818] text-[#F5F5F5] px-4 py-3 font-bold flex items-center gap-2"
-            >
-              <Share2 size={17} /> {copied ? "Copied" : "Share"}
-            </button>
+
           </div>
         </header>
         {extraFielderWarning && (
@@ -2700,6 +2905,20 @@ export default function ModernCricketScoringApp() {
                         <p className="font-black">
                           Choose bowler for this over
                         </p>
+                        {canCallBattingPowerplay && (
+                          <button
+                            disabled={publicMode}
+                            onClick={callBattingPowerplay}
+                            className="mt-3 w-full rounded-2xl bg-[#2D9CDB] text-white px-4 py-3 font-black flex items-center justify-center gap-2"
+                          >
+                            <Zap size={17} /> Call Power Surge before choosing bowler
+                          </button>
+                        )}
+                        {currentInnings.currentOverIsBattingPowerplay && (
+                          <p className="mt-3 rounded-2xl bg-[#2D9CDB]/15 p-3 text-[#7DD3FC] font-black ring-1 ring-[#2D9CDB]/30">
+                            Power Surge called for this over. Fielding captain may now choose/change the bowler.
+                          </p>
+                        )}
                         <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
                           {bowlingTeam.players.map((p) => (
                             <button
@@ -3047,15 +3266,6 @@ export default function ModernCricketScoringApp() {
                       >
                         <RotateCcw size={17} /> Undo
                       </button>
-                      {canCallBattingPowerplay && (
-                        <button
-                          disabled={publicMode}
-                          onClick={callBattingPowerplay}
-                          className="rounded-2xl bg-[#2D9CDB] text-white px-4 py-3 font-black flex items-center gap-2"
-                        >
-                          <Zap size={17} /> Call batting powerplay
-                        </button>
-                      )}
                       {canCallBabyOver && (
                         <button
                           disabled={publicMode}
@@ -3133,6 +3343,7 @@ export default function ModernCricketScoringApp() {
               )}
               {tab === "stats" && (
                 <div className="mt-5 space-y-4">
+                  <p className="text-sm font-bold text-[#A3A3A3]">Innings are shown in the exact order they happened during the match.</p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                     {match.innings.map((inn, idx) => (
                       <button
@@ -3190,10 +3401,10 @@ export default function ModernCricketScoringApp() {
                 <div className="mt-5 space-y-5">
                   <div className="flex flex-wrap gap-3">
                     <button
-                      onClick={copyMatchSummary}
+                      onClick={shareMatchSummary}
                       className="rounded-2xl bg-[#181818] text-[#F5F5F5] px-4 py-3 font-black"
                     >
-                      {copied ? "Copied summary" : "Copy match summary"}
+                      {copied ? "Shared / copied" : "Share match summary"}
                     </button>
                     <button
                       disabled={!history.length || publicMode}
