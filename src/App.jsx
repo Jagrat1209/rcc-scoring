@@ -19,7 +19,7 @@ import {
   Baby,
   Flag,
 } from "lucide-react";
-const APP_VERSION = "v4.3";
+const APP_VERSION = "v5.0";
 const ENABLE_AUTH = import.meta.env.VITE_ENABLE_AUTH === "true";
 const APP_NAME = "RCC Scoring";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -354,6 +354,9 @@ function makeInnings({ battingTeam, bowlingTeam, oversLimit, teams }) {
     currentOverEvents: [],
     timeline: [],
     milestones: [],
+    partnershipRuns: 0,
+    partnershipBalls: 0,
+    partnershipFiftyShown: false,
     batStats: emptyBatStats(teams[battingTeam].players),
     batterOrder: [],
     bowlStats: emptyBowlStats(teams[bowlingTeam].players),
@@ -1294,15 +1297,7 @@ export default function ModernCricketScoringApp() {
       inn.nextBatterIndex += 1;
       return;
     }
-    if (
-      next.rules.lastManStanding &&
-      inn.nonStriker &&
-      !inn.batStats[inn.nonStriker]?.out
-    ) {
-      inn.striker = inn.nonStriker;
-      inn.nonStriker = "";
-      return;
-    }
+    // Extra wicket fills the missing batting spot first; it does NOT wait until after last-man-standing.
     if (hasExtraWicket(next, inn.battingTeam) && !inn.extraWicketUsed) {
       const extraBaseName = inn.dismissedOrder[0] || outName;
       const extraScorecardName = makeExtraBatterName(extraBaseName, inn.batStats);
@@ -1319,6 +1314,16 @@ export default function ModernCricketScoringApp() {
         extra: true,
         extraFor: extraBaseName,
       };
+      return;
+    }
+    if (
+      next.rules.lastManStanding &&
+      inn.nonStriker &&
+      !inn.batStats[inn.nonStriker]?.out
+    ) {
+      inn.striker = inn.nonStriker;
+      inn.nonStriker = "";
+      return;
     }
   }
   function applyScore(type, runs = 0, wicketInfo = null) {
@@ -1354,8 +1359,14 @@ export default function ModernCricketScoringApp() {
       const totalRuns = battingRuns + extraRuns;
       const batterBeforeRuns = striker && inn.batStats[striker] ? inn.batStats[striker].runs || 0 : 0;
       const bowlerBeforeWickets = bowler && inn.bowlStats[bowler] ? inn.bowlStats[bowler].wickets || 0 : 0;
+      const partnershipBeforeRuns = Number(inn.partnershipRuns || 0);
+      const partnershipNames = [inn.striker, inn.nonStriker].filter(Boolean).join(" & ") || "Current pair";
 
       inn.runs += totalRuns;
+      inn.partnershipRuns = Number(inn.partnershipRuns || 0) + totalRuns;
+      if (isLegal || type === "nb") {
+        inn.partnershipBalls = Number(inn.partnershipBalls || 0) + 1;
+      }
 
       if (type === "wd") inn.extras.wd += 1;
       if (type === "nb") inn.extras.nb += 1;
@@ -1433,6 +1444,14 @@ export default function ModernCricketScoringApp() {
           }
         });
       }
+      if (!inn.partnershipFiftyShown && partnershipBeforeRuns < 50 && Number(inn.partnershipRuns || 0) >= 50) {
+        inn.partnershipFiftyShown = true;
+        inn.milestones.unshift({
+          id: uid(),
+          text: `🤝 ${partnershipNames} reached a 50-run partnership`,
+          at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        });
+      }
       if (bowler && inn.bowlStats[bowler]) {
         [2, 3, 5].forEach((mark) => {
           if (bowlerBeforeWickets < mark && inn.bowlStats[bowler].wickets >= mark) {
@@ -1443,6 +1462,12 @@ export default function ModernCricketScoringApp() {
             });
           }
         });
+      }
+
+      if (isWicket) {
+        inn.partnershipRuns = 0;
+        inn.partnershipBalls = 0;
+        inn.partnershipFiftyShown = false;
       }
 
       const event = {
@@ -2985,6 +3010,23 @@ export default function ModernCricketScoringApp() {
                           </p>
                         </div>
                       ))}
+                    </div>
+                    <div className="mb-4 rounded-3xl bg-gradient-to-r from-[#142623] via-[#1E1E1E] to-[#231B12] p-5 ring-1 ring-[#00C2A8]/25 shadow-lg">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-black uppercase tracking-[0.18em] text-[#00E0C4]">Current partnership</p>
+                          <p className="mt-1 text-3xl font-black text-[#F5F5F5]">
+                            {Number(currentInnings.partnershipRuns || 0)} runs
+                            <span className="text-xl text-[#A3A3A3]"> ({Number(currentInnings.partnershipBalls || 0)} balls)</span>
+                          </p>
+                        </div>
+                        <div className="rounded-2xl bg-[#181818] px-4 py-3 text-right ring-1 ring-[#2F3338]">
+                          <p className="text-sm font-bold text-[#A3A3A3]">Pair</p>
+                          <p className="text-lg font-black text-[#FFE082]">
+                            {[currentInnings.striker, currentInnings.nonStriker].filter(Boolean).join(" & ") || "—"}
+                          </p>
+                        </div>
+                      </div>
                     </div>
                     {!currentInnings.bowler && !inningsOver && !matchOver && (
                       <div className="mb-4 rounded-3xl bg-amber-50 p-4 text-amber-900 ring-1 ring-amber-100">
