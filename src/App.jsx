@@ -19,9 +19,10 @@ import {
   Baby,
   Flag,
 } from "lucide-react";
-const APP_VERSION = "v5.0";
+const APP_VERSION = "v5.1";
 const ENABLE_AUTH = import.meta.env.VITE_ENABLE_AUTH === "true";
 const APP_NAME = "RCC Scoring";
+const PLAYER_BANK_KEY = "rcc-scoring-player-bank-v1";
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 const starterPlayers = [
@@ -110,6 +111,44 @@ function splitNames(text) {
     .map(cleanName)
     .filter(Boolean);
 }
+function uniqueNames(names) {
+  const seen = new Set();
+  return names
+    .map(cleanName)
+    .filter(Boolean)
+    .filter((name) => {
+      const key = name.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+function loadPlayerBank() {
+  if (typeof window === "undefined") return starterPlayers;
+  try {
+    const saved = JSON.parse(localStorage.getItem(PLAYER_BANK_KEY) || "[]");
+    return uniqueNames([...starterPlayers, ...(Array.isArray(saved) ? saved : [])]);
+  } catch {
+    return starterPlayers;
+  }
+}
+function savePlayerBank(names) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(PLAYER_BANK_KEY, JSON.stringify(uniqueNames(names)));
+}
+function mergePlayersIntoPool(lists, names) {
+  const next = structuredClone(lists);
+  const existing = new Set(
+    [...next.pool, ...next.a, ...next.b].map((p) => p.name.toLowerCase()),
+  );
+  uniqueNames(names).forEach((name) => {
+    if (!existing.has(name.toLowerCase())) {
+      next.pool.push(makePlayer(name));
+      existing.add(name.toLowerCase());
+    }
+  });
+  return next;
+}
 function ballsToOvers(balls) {
   return `${Math.floor(balls / 6)}.${balls % 6}`;
 }
@@ -176,8 +215,12 @@ function getWicketLimitForTeam(match, teamId) {
 }
 function isLastManStandingInInnings(match, inn) {
   const count = match?.teams?.[inn?.battingTeam]?.players.length || 0;
+  const extraSlot = hasExtraWicket(match, inn?.battingTeam) ? 1 : 0;
+  const effectiveBatters = count + extraSlot;
   return Boolean(
-    match?.rules?.lastManStanding && count > 1 && inn?.wickets >= count - 1,
+    match?.rules?.lastManStanding &&
+      effectiveBatters > 1 &&
+      inn?.wickets >= effectiveBatters - 1,
   );
 }
 function teamTotal(match, teamId) {
@@ -416,6 +459,8 @@ function PlayerCard({
   player,
   from,
   onMove,
+  onSelectPlayer,
+  selected = false,
   roleLabel = "",
   teamAName = "Team A",
   teamBName = "Team B",
@@ -423,8 +468,14 @@ function PlayerCard({
   return (
     <div
       draggable
+      onClick={() => onSelectPlayer?.(player.id)}
+      onTouchStart={() => onSelectPlayer?.(player.id)}
       onDragStart={(e) => e.dataTransfer.setData("playerId", player.id)}
-      className="w-full rounded-3xl bg-[#181818] px-5 py-5 text-white ring-1 ring-[#2F3338] shadow-lg"
+      className={`w-full rounded-3xl px-5 py-5 text-white ring-1 shadow-lg cursor-pointer transition ${
+        selected
+          ? "bg-[#00C2A8]/20 ring-[#00E0C4] scale-[1.01]"
+          : "bg-[#181818] ring-[#2F3338]"
+      }`}
     >
       <div className="flex items-center gap-3 min-w-0">
         <GripVertical size={16} className="text-[#8F8F8F]" />
@@ -441,7 +492,7 @@ function PlayerCard({
         <button
           type="button"
           disabled={from === "a"}
-          onClick={() => onMove(player.id, "a")}
+          onClick={(e) => { e.stopPropagation(); onMove(player.id, "a"); }}
           className="rounded-2xl bg-[#00C2A8] px-4 py-4 text-base font-black text-[#F5F5F5] disabled:opacity-30"
         >
           {teamAName || "Team A"}
@@ -449,7 +500,7 @@ function PlayerCard({
         <button
           type="button"
           disabled={from === "b"}
-          onClick={() => onMove(player.id, "b")}
+          onClick={(e) => { e.stopPropagation(); onMove(player.id, "b"); }}
           className="rounded-2xl bg-amber-400 px-4 py-4 text-base font-black text-[#F5F5F5] disabled:opacity-30"
         >
           {teamBName || "Team B"}
@@ -457,7 +508,7 @@ function PlayerCard({
         <button
           type="button"
           disabled={from === "pool"}
-          onClick={() => onMove(player.id, "pool")}
+          onClick={(e) => { e.stopPropagation(); onMove(player.id, "pool"); }}
           className="rounded-2xl bg-[#2A2A2A] px-4 py-4 text-base font-black disabled:opacity-30"
         >
           Pool
@@ -489,11 +540,19 @@ function TeamDrop({
   players,
   teamKey,
   onMove,
+  selectedPlayerId,
+  selectedPlayerFrom,
+  onSelectPlayer,
   teamAName = "Team A",
   teamBName = "Team B",
 }) {
   return (
     <section
+      onClick={() => {
+        if (selectedPlayerId && selectedPlayerFrom !== teamKey) {
+          onMove(selectedPlayerId, teamKey);
+        }
+      }}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -503,6 +562,7 @@ function TeamDrop({
       className="rounded-[2rem] bg-[#242424] ring-1 ring-[#2F3338] p-6 min-h-[22rem]"
     >
       <input
+        onClick={(e) => e.stopPropagation()}
         className="w-full rounded-3xl bg-[#181818] border border-[#2F3338] p-4 text-2xl font-black outline-none"
         value={name}
         onChange={(e) => setName(e.target.value)}
@@ -524,6 +584,8 @@ function TeamDrop({
               from={teamKey}
               onMove={onMove}
               roleLabel={i === 0 ? "C" : i === 1 ? "VC" : ""}
+              onSelectPlayer={onSelectPlayer}
+              selected={selectedPlayerId === p.id}
               teamAName={teamAName}
               teamBName={teamBName}
             />
@@ -711,6 +773,7 @@ export default function ModernCricketScoringApp() {
   const [tab, setTab] = useState("score");
   const [darkMode] = useState(true);
   const [newPlayer, setNewPlayer] = useState("");
+  const [selectedSetupPlayerId, setSelectedSetupPlayerId] = useState(null);
   const [midMatchPlayer, setMidMatchPlayer] = useState("");
   const [midMatchTeam, setMidMatchTeam] = useState("a");
   const [teamBank, setTeamBank] = useState([]);
@@ -728,7 +791,7 @@ export default function ModernCricketScoringApp() {
     useState(0);
   const [manOfMatch, setManOfMatch] = useState("");
   const [playerLists, setPlayerLists] = useState({
-    pool: starterPlayers.map(makePlayer),
+    pool: loadPlayerBank().map(makePlayer),
     a: [],
     b: [],
   });
@@ -851,6 +914,19 @@ export default function ModernCricketScoringApp() {
     ? Math.min(selectedScorecardInningsIndex, match.innings.length - 1)
     : 0;
   const scorecardInn = match ? match.innings[safeScorecardIndex] : null;
+  const selectedSetupPlayerFrom = useMemo(() => {
+    for (const key of ["pool", "a", "b"]) {
+      if (playerLists[key].some((p) => p.id === selectedSetupPlayerId)) return key;
+    }
+    return "";
+  }, [playerLists, selectedSetupPlayerId]);
+  const selectedSetupPlayerName = useMemo(() => {
+    for (const key of ["pool", "a", "b"]) {
+      const found = playerLists[key].find((p) => p.id === selectedSetupPlayerId);
+      if (found) return found.name;
+    }
+    return "";
+  }, [playerLists, selectedSetupPlayerId]);
   const canStart = playerLists.a.length >= 1 && playerLists.b.length >= 1;
   const isLastManNow =
     match && currentInnings
@@ -1060,6 +1136,7 @@ export default function ModernCricketScoringApp() {
           extra: true,
           extraFor: extraBaseName,
         };
+        swapStrike(inn, next);
       } else {
         inn.nonStriker = "";
       }
@@ -1087,14 +1164,13 @@ export default function ModernCricketScoringApp() {
     setPlayerLists((lists) =>
       movePlayerBetweenLists(lists, playerId, targetList),
     );
+    setSelectedSetupPlayerId(null);
   }
   function addBulkPlayers() {
     const names = splitNames(newPlayer);
     if (!names.length) return;
-    setPlayerLists((lists) => ({
-      ...lists,
-      pool: [...names.map(makePlayer), ...lists.pool],
-    }));
+    savePlayerBank([...loadPlayerBank(), ...names]);
+    setPlayerLists((lists) => mergePlayersIntoPool(lists, names));
     setNewPlayer("");
   }
   function clearSavedMatch() {
@@ -1109,6 +1185,7 @@ export default function ModernCricketScoringApp() {
     setWicketNextBatter("");
     setSelectedScorecardInningsIndex(0);
     setManOfMatch("");
+    setSelectedSetupPlayerId(null);
     setScreen("setup");
   }
 
@@ -1123,6 +1200,7 @@ export default function ModernCricketScoringApp() {
     setWicketNextBatter("");
     setSelectedScorecardInningsIndex(0);
     setManOfMatch("");
+    setSelectedSetupPlayerId(null);
     setScreen("setup");
   }
   function startMatch() {
@@ -1314,6 +1392,7 @@ export default function ModernCricketScoringApp() {
         extra: true,
         extraFor: extraBaseName,
       };
+      swapStrike(inn, next);
       return;
     }
     if (
@@ -1584,6 +1663,7 @@ export default function ModernCricketScoringApp() {
       });
       return next;
     });
+    savePlayerBank([...loadPlayerBank(), name]);
     setMidMatchPlayer("");
   }
 
@@ -2252,8 +2332,7 @@ export default function ModernCricketScoringApp() {
               </h1>
             </div>
             <p className={`mt-3 max-w-3xl text-lg ${setupMuted}`}>
-              Build teams by dragging players, choose match rules, then score
-              from one owner device and share a read-only live score link.
+              Build teams by tapping players into Team A, Team B, or Pool. Choose match rules, then score from one owner device and share the match summary.
             </p>
             {setupSmallerTeamId && (
               <div className="mt-4 rounded-2xl bg-[#C1121F]/15 p-4 text-[#FF7A83] ring-1 ring-[#C1121F]/30">
@@ -2537,6 +2616,9 @@ export default function ModernCricketScoringApp() {
                   players={playerLists.a}
                   teamKey="a"
                   onMove={movePlayer}
+                  selectedPlayerId={selectedSetupPlayerId}
+                  selectedPlayerFrom={selectedSetupPlayerFrom}
+                  onSelectPlayer={(id) => setSelectedSetupPlayerId((old) => old === id ? null : id)}
                   teamAName={config.teamAName || "Team A"}
                   teamBName={config.teamBName || "Team B"}
                 />
@@ -2547,10 +2629,18 @@ export default function ModernCricketScoringApp() {
                   players={playerLists.b}
                   teamKey="b"
                   onMove={movePlayer}
+                  selectedPlayerId={selectedSetupPlayerId}
+                  selectedPlayerFrom={selectedSetupPlayerFrom}
+                  onSelectPlayer={(id) => setSelectedSetupPlayerId((old) => old === id ? null : id)}
                   teamAName={config.teamAName || "Team A"}
                   teamBName={config.teamBName || "Team B"}
                 />
                 <section
+                  onClick={() => {
+                    if (selectedSetupPlayerId && selectedSetupPlayerFrom !== "pool") {
+                      movePlayer(selectedSetupPlayerId, "pool");
+                    }
+                  }}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => {
                     e.preventDefault();
@@ -2562,6 +2652,9 @@ export default function ModernCricketScoringApp() {
                   <h3 className="font-black text-xl flex items-center gap-2">
                     <Users /> Player Pool
                   </h3>
+                  <p className="mt-2 text-sm text-[#A3A3A3] font-bold">
+                    {selectedSetupPlayerName ? `Selected: ${selectedSetupPlayerName}. Tap a team/pool card to move.` : "Phone mode: tap a player, then tap Team A / Team B / Pool."}
+                  </p>
                   <div className="mt-5 grid grid-cols-1 gap-4">
                     {playerLists.pool.map((p) => (
                       <PlayerCard
@@ -2569,6 +2662,8 @@ export default function ModernCricketScoringApp() {
                         player={p}
                         from="pool"
                         onMove={movePlayer}
+                        onSelectPlayer={(id) => setSelectedSetupPlayerId((old) => old === id ? null : id)}
+                        selected={selectedSetupPlayerId === p.id}
                         teamAName={config.teamAName || "Team A"}
                         teamBName={config.teamBName || "Team B"}
                       />
