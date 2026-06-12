@@ -19,8 +19,11 @@ import {
   Baby,
   Flag,
 } from "lucide-react";
-const APP_VERSION = "v5.1";
+const APP_VERSION = "v6.0";
 const ENABLE_AUTH = import.meta.env.VITE_ENABLE_AUTH === "true";
+const ENABLE_SUPABASE = Boolean(
+  import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY,
+);
 const APP_NAME = "RCC Scoring";
 const PLAYER_BANK_KEY = "rcc-scoring-player-bank-v1";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -194,6 +197,69 @@ function powerplayLabel(match, inn) {
 }
 function economyText(runs, balls) {
   return balls ? (runs / (balls / 6)).toFixed(2) : "—";
+}
+function normalizePlayerName(name) {
+  return String(name || "")
+    .replace(/\s+\(extra(?:\s+\d+)?\)$/i, "")
+    .trim();
+}
+function getMatchSizeBucket(match) {
+  const a = match?.teams?.a?.players?.length || 0;
+  const b = match?.teams?.b?.players?.length || 0;
+  const biggerSide = Math.max(a, b);
+  if (biggerSide <= 4) return 4;
+  if (biggerSide >= 8) return 8;
+  return biggerSide;
+}
+function getMatchSizeLabel(size) {
+  return `${size}v${size}`;
+}
+function emptyCareerAggregate() {
+  return {
+    matches: 0,
+    runs: 0,
+    balls: 0,
+    fours: 0,
+    sixes: 0,
+    inningsBatted: 0,
+    outs: 0,
+    notOuts: 0,
+    bowlBalls: 0,
+    bowlRuns: 0,
+    wickets: 0,
+    wides: 0,
+    noBalls: 0,
+    fielding: 0,
+    score: 0,
+  };
+}
+function addCareerRow(total, row) {
+  total.matches += 1;
+  total.runs += Number(row.runs || 0);
+  total.balls += Number(row.balls || 0);
+  total.fours += Number(row.fours || 0);
+  total.sixes += Number(row.sixes || 0);
+  total.inningsBatted += Number(row.innings_batted || 0);
+  total.outs += Number(row.outs || 0);
+  total.notOuts += Number(row.not_outs || 0);
+  total.bowlBalls += Number(row.bowling_balls || 0);
+  total.bowlRuns += Number(row.bowling_runs || 0);
+  total.wickets += Number(row.wickets || 0);
+  total.wides += Number(row.wides || 0);
+  total.noBalls += Number(row.no_balls || 0);
+  total.fielding += Number(row.fielding_dismissals || 0);
+  total.score += Number(row.performance_score || 0);
+}
+function aggregateCareerRows(rows, filter = "all") {
+  const total = emptyCareerAggregate();
+  (rows || [])
+    .filter((row) => filter === "all" || Number(row.match_size) === Number(filter))
+    .forEach((row) => addCareerRow(total, row));
+  return total;
+}
+function safeAverage(numerator, denominator, decimals = 2) {
+  if (!denominator) return "—";
+  return (numerator / denominator).toFixed(decimals);
 }
 function hasExtraWicket(match, teamId) {
   return Boolean(
@@ -614,7 +680,7 @@ function ScoringExtras({ title, buttons, prefix, disabled, onClick }) {
     </div>
   );
 }
-function StatsTable({ title, type, data, battingOrder = [] }) {
+function StatsTable({ title, type, data, battingOrder = [], onPlayerClick }) {
   const entries = Object.entries(data || {});
   const rows =
     type === "bat" && battingOrder.length
@@ -657,7 +723,8 @@ function StatsTable({ title, type, data, battingOrder = [] }) {
             type === "bat" ? (
               <tr
                 key={name}
-                className="border-b border-[#2F3338]/70 last:border-none"
+                onClick={() => onPlayerClick?.(normalizePlayerName(s.extraFor || name))}
+                className="border-b border-[#2F3338]/70 last:border-none cursor-pointer hover:bg-[#242424]/70"
               >
                 <td className="py-3 font-black text-base">
                   {name}
@@ -681,7 +748,8 @@ function StatsTable({ title, type, data, battingOrder = [] }) {
             ) : (
               <tr
                 key={name}
-                className="border-b border-[#2F3338]/70 last:border-none"
+                onClick={() => onPlayerClick?.(normalizePlayerName(name))}
+                className="border-b border-[#2F3338]/70 last:border-none cursor-pointer hover:bg-[#242424]/70"
               >
                 <td className="py-2 font-bold">{name}</td>
                 <td>{ballsToOvers(s.balls)}</td>
@@ -699,13 +767,143 @@ function StatsTable({ title, type, data, battingOrder = [] }) {
   );
 }
 
+function StatPill({ label, value }) {
+  return (
+    <div className="rounded-2xl bg-[#181818] p-4 ring-1 ring-[#2F3338]">
+      <p className="text-xs font-black uppercase tracking-wide text-[#8F8F8F]">{label}</p>
+      <p className="mt-1 text-2xl font-black text-[#F5F5F5]">{value}</p>
+    </div>
+  );
+}
+
+function PlayerCareerModal({
+  name,
+  onClose,
+  loading,
+  error,
+  rows,
+  filter,
+  setFilter,
+  aggregate,
+  currentMatchStats,
+}) {
+  if (!name) return null;
+
+  const strikeRate = aggregate.balls
+    ? ((aggregate.runs / aggregate.balls) * 100).toFixed(1)
+    : "—";
+  const average = safeAverage(aggregate.runs, aggregate.outs, 2);
+  const economy = aggregate.bowlBalls
+    ? economyText(aggregate.bowlRuns, aggregate.bowlBalls)
+    : "—";
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 p-4 md:p-8 overflow-auto">
+      <div className="mx-auto max-w-4xl rounded-[2rem] bg-[#121212] p-6 ring-1 ring-[#2F3338] shadow-2xl text-[#F5F5F5]">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-sm font-black text-[#00E0C4]">Player career stats</p>
+            <h2 className="mt-1 text-4xl font-black">{name}</h2>
+            <p className="mt-2 text-sm text-[#A3A3A3]">
+              Filters split stats by match size. 4v5 is stored as 5v5 because the bigger side decides the bucket.
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded-2xl bg-[#242424] px-4 py-3 font-black ring-1 ring-[#2F3338]"
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="mt-5 flex flex-wrap gap-2">
+          {["all", 4, 5, 6, 7, 8].map((size) => (
+            <button
+              key={size}
+              onClick={() => setFilter(size)}
+              className={`rounded-2xl px-4 py-3 text-sm font-black ring-1 ${String(filter) === String(size) ? "bg-[#00C2A8] text-[#06110F] ring-[#00C2A8]/40" : "bg-[#1E1E1E] text-[#F5F5F5] ring-[#2F3338]"}`}
+            >
+              {size === "all" ? "All" : `${size}v${size}`}
+            </button>
+          ))}
+        </div>
+
+        {loading ? (
+          <div className="mt-5 rounded-3xl bg-[#1E1E1E] p-5 ring-1 ring-[#2F3338] font-black">
+            Loading Supabase stats...
+          </div>
+        ) : error ? (
+          <div className="mt-5 rounded-3xl bg-[#C1121F]/15 p-5 ring-1 ring-[#C1121F]/30 text-[#FF7A83] font-black">
+            {error}
+          </div>
+        ) : null}
+
+        <div className="mt-5 grid grid-cols-2 md:grid-cols-4 gap-3">
+          <StatPill label="Matches" value={aggregate.matches} />
+          <StatPill label="Runs" value={aggregate.runs} />
+          <StatPill label="Average" value={average} />
+          <StatPill label="Strike rate" value={strikeRate} />
+          <StatPill label="Wickets" value={aggregate.wickets} />
+          <StatPill label="Bowling" value={`${aggregate.wickets}/${aggregate.bowlRuns}`} />
+          <StatPill label="Economy" value={economy} />
+          <StatPill label="Fielding" value={aggregate.fielding} />
+        </div>
+
+        <div className="mt-5 grid md:grid-cols-2 gap-4">
+          <div className="rounded-3xl bg-[#1E1E1E] p-5 ring-1 ring-[#2F3338]">
+            <h3 className="text-xl font-black">Batting breakdown</h3>
+            <div className="mt-3 space-y-2 text-sm text-[#B5B5B5]">
+              <p>Innings batted: <b className="text-[#F5F5F5]">{aggregate.inningsBatted}</b></p>
+              <p>Not outs: <b className="text-[#F5F5F5]">{aggregate.notOuts}</b></p>
+              <p>4s / 6s: <b className="text-[#F5F5F5]">{aggregate.fours} / {aggregate.sixes}</b></p>
+              <p>Balls faced: <b className="text-[#F5F5F5]">{aggregate.balls}</b></p>
+            </div>
+          </div>
+          <div className="rounded-3xl bg-[#1E1E1E] p-5 ring-1 ring-[#2F3338]">
+            <h3 className="text-xl font-black">Bowling breakdown</h3>
+            <div className="mt-3 space-y-2 text-sm text-[#B5B5B5]">
+              <p>Overs bowled: <b className="text-[#F5F5F5]">{ballsToOvers(aggregate.bowlBalls)}</b></p>
+              <p>Runs conceded: <b className="text-[#F5F5F5]">{aggregate.bowlRuns}</b></p>
+              <p>Wides / No-balls: <b className="text-[#F5F5F5]">{aggregate.wides} / {aggregate.noBalls}</b></p>
+              <p>Performance points: <b className="text-[#F5F5F5]">{Math.round(aggregate.score)}</b></p>
+            </div>
+          </div>
+        </div>
+
+        {currentMatchStats && (
+          <div className="mt-5 rounded-3xl bg-[#00C2A8]/10 p-5 ring-1 ring-[#00C2A8]/30">
+            <h3 className="text-xl font-black text-[#B9FFF3]">This match</h3>
+            <p className="mt-2 text-sm font-bold text-[#B9FFF3]">
+              {currentMatchStats.runs}{currentMatchStats.notOut ? "*" : ""} ({currentMatchStats.balls}) · {currentMatchStats.wickets}/{currentMatchStats.bowlRuns} in {ballsToOvers(currentMatchStats.bowlBalls)} overs · {currentMatchStats.fielding} fielding dismissal{currentMatchStats.fielding === 1 ? "" : "s"}
+            </p>
+          </div>
+        )}
+
+        {!loading && !error && rows.length === 0 && (
+          <p className="mt-5 rounded-3xl bg-[#1E1E1E] p-5 text-[#A3A3A3] ring-1 ring-[#2F3338] font-bold">
+            No saved Supabase career rows yet. Complete and save a match once, then this will start filling.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function ModernCricketScoringApp() {
-  const queryMode =
+  const queryParams =
     typeof window !== "undefined"
-      ? new URLSearchParams(window.location.search).get("view")
+      ? new URLSearchParams(window.location.search)
       : null;
+  const queryMode = queryParams?.get("view") || null;
+  const queryMatchId = queryParams?.get("match") || null;
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [syncStatus, setSyncStatus] = useState("");
+  const [selectedPlayerName, setSelectedPlayerName] = useState("");
+  const [playerStatsFilter, setPlayerStatsFilter] = useState("all");
+  const [playerCareerRows, setPlayerCareerRows] = useState([]);
+  const [playerCareerLoading, setPlayerCareerLoading] = useState(false);
+  const [playerCareerError, setPlayerCareerError] = useState("");
 
   useEffect(() => {
     if (!ENABLE_AUTH) {
@@ -819,6 +1017,7 @@ export default function ModernCricketScoringApp() {
   const [history, setHistory] = useState([]);
   const STORAGE_KEY = "rcc-scoring-current-match-v1";
   useEffect(() => {
+    if (queryMode === "public") return;
     const saved = localStorage.getItem(STORAGE_KEY);
     if (!saved) return;
 
@@ -839,7 +1038,7 @@ export default function ModernCricketScoringApp() {
   }, []);
 
   useEffect(() => {
-    if (!match) return;
+    if (!match || publicMode) return;
 
     localStorage.setItem(
       STORAGE_KEY,
@@ -853,6 +1052,42 @@ export default function ModernCricketScoringApp() {
       }),
     );
   }, [match, screen, tab, selectedScorecardInningsIndex, manOfMatch]);
+
+  useEffect(() => {
+    if (queryMode !== "public" || !queryMatchId || !ENABLE_SUPABASE) return;
+
+    let cancelled = false;
+
+    async function loadPublicMatch() {
+      try {
+        setSyncStatus("Loading public match...");
+        const { supabase } = await import("./supabaseClient");
+        const { data, error } = await supabase
+          .from("rcc_matches")
+          .select("match_json")
+          .eq("app_match_id", queryMatchId)
+          .single();
+
+        if (error) throw error;
+        if (!cancelled && data?.match_json) {
+          setMatch(data.match_json);
+          setScreen("match");
+          setTab("summary");
+          setPublicMode(true);
+          setSyncStatus("Public match loaded");
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setSyncStatus(`Could not load public match: ${error.message}`);
+        }
+      }
+    }
+
+    loadPublicMatch();
+    return () => {
+      cancelled = true;
+    };
+  }, [queryMode, queryMatchId]);
 
   const currentInnings = match?.innings[match.currentInningsIndex];
   const battingTeam = currentInnings
@@ -910,6 +1145,17 @@ export default function ModernCricketScoringApp() {
   const allMatchPlayers = match
     ? [...match.teams.a.players, ...match.teams.b.players]
     : [];
+  const selectedCareerAggregate = useMemo(
+    () => aggregateCareerRows(playerCareerRows, playerStatsFilter),
+    [playerCareerRows, playerStatsFilter],
+  );
+  const selectedCurrentMatchStats = useMemo(() => {
+    if (!selectedPlayerName) return null;
+    const key = normalizePlayerName(selectedPlayerName).toLowerCase();
+    return (getPlayerPerformanceMap() || []).find(
+      (player) => normalizePlayerName(player.name).toLowerCase() === key,
+    );
+  }, [match, selectedPlayerName]);
   const safeScorecardIndex = match
     ? Math.min(selectedScorecardInningsIndex, match.innings.length - 1)
     : 0;
@@ -1769,18 +2015,187 @@ export default function ModernCricketScoringApp() {
       inn.declared = true;
     });
   }
-  function endMatch() {
+
+  function buildPlayerStatsRowsForMatch(sourceMatch, supabaseMatchId = null) {
+    if (!sourceMatch) return [];
+
+    const matchSize = getMatchSizeBucket(sourceMatch);
+    const matchLabel = getMatchSizeLabel(matchSize);
+    const teamPlayers = uniqueNames([
+      ...(sourceMatch.teams?.a?.players || []).map((p) => p.name),
+      ...(sourceMatch.teams?.b?.players || []).map((p) => p.name),
+    ]);
+    const performanceByName = new Map(
+      getPlayerPerformanceMap(sourceMatch).map((player) => [
+        normalizePlayerName(player.name).toLowerCase(),
+        player,
+      ]),
+    );
+
+    return teamPlayers.map((name) => {
+      const normalized = normalizePlayerName(name);
+      const player = performanceByName.get(normalized.toLowerCase()) || {
+        name: normalized,
+        runs: 0,
+        balls: 0,
+        fours: 0,
+        sixes: 0,
+        inningsBatted: 0,
+        outs: 0,
+        notOuts: 0,
+        bowlBalls: 0,
+        bowlRuns: 0,
+        wickets: 0,
+        wides: 0,
+        noBalls: 0,
+        fielding: 0,
+        score: 0,
+      };
+
+      return {
+        match_id: supabaseMatchId,
+        app_match_id: sourceMatch.id,
+        player_name: normalized,
+        player_name_key: normalized.toLowerCase(),
+        match_size: matchSize,
+        match_label: matchLabel,
+        matches_played: 1,
+        runs: Number(player.runs || 0),
+        balls: Number(player.balls || 0),
+        fours: Number(player.fours || 0),
+        sixes: Number(player.sixes || 0),
+        innings_batted: Number(player.inningsBatted || 0),
+        outs: Number(player.outs || 0),
+        not_outs: Number(player.notOuts || 0),
+        bowling_balls: Number(player.bowlBalls || 0),
+        bowling_runs: Number(player.bowlRuns || 0),
+        wickets: Number(player.wickets || 0),
+        wides: Number(player.wides || 0),
+        no_balls: Number(player.noBalls || 0),
+        fielding_dismissals: Number(player.fielding || 0),
+        performance_score: Number((player.score || 0).toFixed(2)),
+      };
+    });
+  }
+
+  async function syncMatchToSupabase(sourceMatch, options = {}) {
+    if (!sourceMatch) return false;
+
+    const includeStats = Boolean(options.includeStats);
+
+    if (!ENABLE_SUPABASE) {
+      setSyncStatus("Supabase env missing. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.");
+      return false;
+    }
+
+    if (ENABLE_AUTH && !session?.user) {
+      setSyncStatus("Sign in with Google to save this match to Supabase.");
+      return false;
+    }
+
+    try {
+      setSyncStatus(includeStats ? "Saving match + player stats..." : "Saving public match...");
+      const { supabase } = await import("./supabaseClient");
+      const matchSize = getMatchSizeBucket(sourceMatch);
+      const payload = {
+        app_match_id: sourceMatch.id,
+        match_name: sourceMatch.name || "RCC Match",
+        match_size: matchSize,
+        match_label: getMatchSizeLabel(matchSize),
+        format: sourceMatch.format,
+        status: sourceMatch.status || "live",
+        result: sourceMatch.result || getMatchResult(sourceMatch) || "",
+        summary: buildMatchSummaryText(sourceMatch),
+        match_json: sourceMatch,
+        completed_at: sourceMatch.status === "completed" ? new Date().toISOString() : null,
+        created_by: session?.user?.id || null,
+      };
+
+      const { data: savedMatch, error: matchError } = await supabase
+        .from("rcc_matches")
+        .upsert(payload, { onConflict: "app_match_id" })
+        .select("id")
+        .single();
+
+      if (matchError) throw matchError;
+
+      if (includeStats && savedMatch?.id) {
+        const statRows = buildPlayerStatsRowsForMatch(sourceMatch, savedMatch.id).map((row) => ({
+          ...row,
+          created_by: session?.user?.id || null,
+        }));
+
+        const { error: deleteError } = await supabase
+          .from("rcc_player_match_stats")
+          .delete()
+          .eq("match_id", savedMatch.id);
+        if (deleteError) throw deleteError;
+
+        if (statRows.length) {
+          const { error: statError } = await supabase
+            .from("rcc_player_match_stats")
+            .insert(statRows);
+          if (statError) throw statError;
+        }
+
+        setSyncStatus(`Saved to Supabase · ${statRows.length} player stat rows`);
+      } else {
+        setSyncStatus("Match saved to Supabase for public viewing");
+      }
+
+      return true;
+    } catch (error) {
+      setSyncStatus(`Supabase sync failed: ${error.message}`);
+      return false;
+    }
+  }
+
+  async function openPlayerStats(name) {
+    const normalized = normalizePlayerName(name);
+    if (!normalized) return;
+
+    setSelectedPlayerName(normalized);
+    setPlayerStatsFilter("all");
+    setPlayerCareerRows([]);
+    setPlayerCareerError("");
+
+    if (!ENABLE_SUPABASE) {
+      setPlayerCareerError("Supabase is not connected yet, so only this match can be shown.");
+      return;
+    }
+
+    try {
+      setPlayerCareerLoading(true);
+      const { supabase } = await import("./supabaseClient");
+      const { data, error } = await supabase
+        .from("rcc_player_match_stats")
+        .select("*")
+        .eq("player_name_key", normalized.toLowerCase())
+        .order("created_at", { ascending: false });
+
+      if (error) throw error;
+      setPlayerCareerRows(data || []);
+    } catch (error) {
+      setPlayerCareerError(`Could not load career stats: ${error.message}`);
+    } finally {
+      setPlayerCareerLoading(false);
+    }
+  }
+  async function endMatch() {
     if (!match || publicMode) return;
     snapshot();
-    setMatch((prev) => {
-      const next = structuredClone(prev);
-      next.status = "completed";
-      next.result = getMatchResult(next);
-      return next;
-    });
+    const completedMatch = structuredClone(match);
+    completedMatch.status = "completed";
+    completedMatch.result = getMatchResult(completedMatch);
+    completedMatch.completedAt = new Date().toISOString();
+    setMatch(completedMatch);
     setTab("summary");
+    await syncMatchToSupabase(completedMatch, { includeStats: true });
   }
   async function shareLink() {
+    if (match) {
+      await syncMatchToSupabase(match, { includeStats: match.status === "completed" });
+    }
     const url = `${window.location.origin}${window.location.pathname}?view=public&match=${match?.id || "demo"}`;
     try {
       await navigator.clipboard.writeText(url);
@@ -1789,8 +2204,8 @@ export default function ModernCricketScoringApp() {
     setTimeout(() => setCopied(false), 1600);
   }
 
-  function getPlayerPerformanceMap() {
-    if (!match) return [];
+  function getPlayerPerformanceMap(sourceMatch = match) {
+    if (!sourceMatch) return [];
 
     const map = new Map();
 
@@ -1810,25 +2225,42 @@ export default function ModernCricketScoringApp() {
           wides: 0,
           noBalls: 0,
           fielding: 0,
+          inningsBatted: 0,
+          outs: 0,
+          notOuts: 0,
           score: 0,
         });
       }
       return map.get(name);
     }
 
-    match.innings.forEach((inn) => {
+    sourceMatch.innings.forEach((inn) => {
       Object.entries(inn.batStats || {}).forEach(([name, stat]) => {
-        const player = ensurePlayer(name);
+        const displayName = normalizePlayerName(stat.extraFor || name);
+        const player = ensurePlayer(displayName);
         if (!player) return;
+        const didBat =
+          (inn.batterOrder || []).includes(name) ||
+          stat.balls > 0 ||
+          stat.runs > 0 ||
+          stat.out;
+
         player.runs += stat.runs || 0;
         player.balls += stat.balls || 0;
         player.fours += stat.fours || 0;
         player.sixes += stat.sixes || 0;
-        if (!stat.out && stat.balls > 0) player.notOut = true;
+        if (didBat) {
+          player.inningsBatted += 1;
+          if (stat.out) player.outs += 1;
+          else {
+            player.notOut = true;
+            player.notOuts += 1;
+          }
+        }
       });
 
       Object.entries(inn.bowlStats || {}).forEach(([name, stat]) => {
-        const player = ensurePlayer(name);
+        const player = ensurePlayer(normalizePlayerName(name));
         if (!player) return;
         player.bowlBalls += stat.balls || 0;
         player.bowlRuns += stat.runs || 0;
@@ -1839,7 +2271,7 @@ export default function ModernCricketScoringApp() {
 
       (inn.timeline || []).forEach((event) => {
         if (event.fielder) {
-          const player = ensurePlayer(event.fielder);
+          const player = ensurePlayer(normalizePlayerName(event.fielder));
           if (player) player.fielding += 1;
         }
       });
@@ -1919,18 +2351,29 @@ export default function ModernCricketScoringApp() {
     return getTopPerformers(1)[0] || null;
   }
 
-  function buildMatchSummaryText() {
-    if (!match) return "No match started.";
+  function buildMatchSummaryText(sourceMatch = match) {
+    if (!sourceMatch) return "No match started.";
 
     const lines = [];
-    const topPerformers = getTopPerformers(3);
+    const topPerformers = getPlayerPerformanceMap(sourceMatch)
+      .filter(
+        (player) =>
+          player.runs > 0 ||
+          player.balls > 0 ||
+          player.wickets > 0 ||
+          player.bowlBalls > 0 ||
+          player.fielding > 0,
+      )
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
     const bestPerformer = topPerformers[0];
+    const activeInnings = sourceMatch.innings[sourceMatch.currentInningsIndex];
 
-    lines.push(`🏏 ${match.name || "RCC Match"}`);
+    lines.push(`🏏 ${sourceMatch.name || "RCC Match"}`);
     lines.push("");
 
-    match.innings.forEach((inn, index) => {
-      const teamName = match.teams[inn.battingTeam]?.name || "Team";
+    sourceMatch.innings.forEach((inn, index) => {
+      const teamName = sourceMatch.teams[inn.battingTeam]?.name || "Team";
       const declaredText = inn.declared ? " declared" : "";
       lines.push(
         `Innings ${index + 1}: ${teamName} ${inn.runs}/${inn.wickets}${declaredText} in ${inningsOversText(inn)} overs`,
@@ -1939,12 +2382,12 @@ export default function ModernCricketScoringApp() {
 
     lines.push("");
 
-    if (match.status === "completed") {
-      lines.push(`Result: ${match.result || getMatchResult(match)}`);
-    } else if (currentInnings) {
-      const teamName = match.teams[currentInnings.battingTeam]?.name || "Team";
+    if (sourceMatch.status === "completed") {
+      lines.push(`Result: ${sourceMatch.result || getMatchResult(sourceMatch)}`);
+    } else if (activeInnings) {
+      const teamName = sourceMatch.teams[activeInnings.battingTeam]?.name || "Team";
       lines.push(
-        `Live: ${teamName} ${currentInnings.runs}/${currentInnings.wickets} in ${inningsOversText(currentInnings)} overs`,
+        `Live: ${teamName} ${activeInnings.runs}/${activeInnings.wickets} in ${inningsOversText(activeInnings)} overs`,
       );
     }
 
@@ -2946,6 +3389,14 @@ export default function ModernCricketScoringApp() {
               <span className="rounded-full bg-[#00C2A8]/15 text-[#00E0C4] px-3 py-1 font-semibold">
                 Innings {match.currentInningsIndex + 1}/{maxInnings}
               </span>
+              <span className="rounded-full bg-[#2D9CDB]/15 text-[#7DD3FC] px-3 py-1 font-semibold">
+                Stats bucket: {getMatchSizeLabel(getMatchSizeBucket(match))}
+              </span>
+              {syncStatus && (
+                <span className="rounded-full bg-[#242424] text-[#B5B5B5] px-3 py-1 font-semibold">
+                  {syncStatus}
+                </span>
+              )}
               {isCurrentPowerplay && (
                 <span className="rounded-full bg-[#2D9CDB]/20 text-[#7DD3FC] px-3 py-1 font-black">
                   {powerplayLabel(match, currentInnings)}
@@ -2978,6 +3429,13 @@ export default function ModernCricketScoringApp() {
             >
               {publicMode ? <Lock size={17} /> : <Eye size={17} />}{" "}
               {publicMode ? "Scorer" : "Public"}
+            </button>
+            <button
+              disabled={publicMode}
+              onClick={() => syncMatchToSupabase(match, { includeStats: match?.status === "completed" })}
+              className="rounded-2xl bg-[#00C2A8] text-[#06110F] px-4 py-3 font-black ring-1 ring-[#00C2A8]/40 disabled:opacity-40"
+            >
+              Sync DB
             </button>
 
           </div>
@@ -3566,7 +4024,7 @@ export default function ModernCricketScoringApp() {
               )}
               {tab === "stats" && (
                 <div className="mt-5 space-y-4">
-                  <p className="text-sm font-bold text-[#A3A3A3]">Innings are shown in the exact order they happened during the match.</p>
+                  <p className="text-sm font-bold text-[#A3A3A3]">Innings are shown in the exact order they happened. Tap any player row to view all-time Supabase stats split by 4v4, 5v5, 6v6, 7v7, 8v8, and All.</p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                     {match.innings.map((inn, idx) => (
                       <button
@@ -3584,11 +4042,13 @@ export default function ModernCricketScoringApp() {
                       type="bat"
                       data={scorecardInn.batStats}
                       battingOrder={scorecardInn.batterOrder}
+                      onPlayerClick={openPlayerStats}
                     />
                     <StatsTable
                       title={`${match.teams[scorecardInn.bowlingTeam].name} bowling`}
                       type="bowl"
                       data={scorecardInn.bowlStats}
+                      onPlayerClick={openPlayerStats}
                     />
                   </div>
                 </div>
@@ -3770,6 +4230,17 @@ export default function ModernCricketScoringApp() {
             </div>
           </aside>
         </main>
+        <PlayerCareerModal
+          name={selectedPlayerName}
+          onClose={() => setSelectedPlayerName("")}
+          loading={playerCareerLoading}
+          error={playerCareerError}
+          rows={playerCareerRows}
+          filter={playerStatsFilter}
+          setFilter={setPlayerStatsFilter}
+          aggregate={selectedCareerAggregate}
+          currentMatchStats={selectedCurrentMatchStats}
+        />
       </div>
     </div>
   );
