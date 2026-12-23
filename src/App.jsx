@@ -101,6 +101,16 @@ const wicketTypes = [
   },
 ];
 
+const runOutDeliveries = [
+  { type: "run", label: "Legal ball · Bat runs", chip: "" },
+  { type: "wd", label: "Wide", chip: "Wd" },
+  { type: "nb", label: "No-ball · Bat runs", chip: "Nb" },
+  { type: "bye", label: "Byes", chip: "B", rule: "byesAllowed" },
+  { type: "legBye", label: "Leg byes", chip: "Lb", rule: "lbw" },
+  { type: "nbBye", label: "No-ball + byes", chip: "Nb+B", rule: "byesAllowed" },
+  { type: "nbLegBye", label: "No-ball + leg byes", chip: "Nb+Lb", rule: "lbw" },
+];
+
 function makePlayer(name) {
   return { id: uid(), name: name.trim() };
 }
@@ -322,8 +332,12 @@ function getTarget(match) {
   const inn = match.innings[idx];
   if (!inn) return null;
 
-  if (match.format === "limited" && idx % 2 === 1 && match.innings[idx - 1]) {
-    return match.innings[idx - 1].runs + 1;
+  const previous = match.innings[idx - 1];
+  if (inn.isSuperOver) {
+    return idx % 2 === 1 && previous?.isSuperOver ? previous.runs + 1 : null;
+  }
+  if (match.format === "limited" && idx % 2 === 1 && previous) {
+    return previous.runs + 1;
   }
 
   const order = getBattingOrder(match);
@@ -334,28 +348,54 @@ function getTarget(match) {
   }
   return null;
 }
+
+function isInningsExhausted(match, inn) {
+  return inn.declared ||
+    inn.wickets >= getWicketLimitForTeam(match, inn.battingTeam) ||
+    (inn.oversLimit > 0 && inn.completedOvers >= inn.oversLimit);
+}
+
+function isInningsVictory(match) {
+  if (!isDoubleInningsFormat(match.format) || match.currentInningsIndex !== 2) {
+    return false;
+  }
+  const inn = match.innings[2];
+  return isInningsExhausted(match, inn) &&
+    teamTotal(match, inn.battingTeam) < teamTotal(match, inn.bowlingTeam);
+}
+
+function getRunOutWinningRuns(inn, target, delivery, runs) {
+  if (!target) return null;
+  const penalty = delivery === "wd" || delivery.startsWith("nb") ? 1 : 0;
+  const runsNeeded = Math.max(target - inn.runs - penalty, 0);
+  return runs >= runsNeeded ? runsNeeded : null;
+}
+
+function runMarginText(runs) {
+  return `${runs} run${runs === 1 ? "" : "s"}`;
+}
+
+function wicketWinText(match, inn) {
+  const wicketsLeft = Math.max(getWicketLimitForTeam(match, inn.battingTeam) - inn.wickets, 0);
+  return `${match.teams[inn.battingTeam].name} won by ${wicketsLeft} wicket${wicketsLeft === 1 ? "" : "s"}`;
+}
+
 function getLimitedPairResult(match, pairStart) {
   const firstInnings = match.innings[pairStart];
   const secondInnings = match.innings[pairStart + 1];
   if (!firstInnings || !secondInnings) return "";
 
   const firstTeamName = match.teams[firstInnings.battingTeam]?.name || "Team 1";
-  const secondTeamName = match.teams[secondInnings.battingTeam]?.name || "Team 2";
   const isSuperOver = pairStart >= 2;
   const prefix = isSuperOver ? "Super Over: " : "";
 
   if (secondInnings.runs > firstInnings.runs) {
-    const wicketsLeft = Math.max(
-      getWicketLimitForTeam(match, secondInnings.battingTeam) -
-        secondInnings.wickets,
-      0,
-    );
-    return `${prefix}${secondTeamName} won by ${wicketsLeft} wicket${wicketsLeft === 1 ? "" : "s"}`;
+    return `${prefix}${wicketWinText(match, secondInnings)}`;
   }
 
   if (firstInnings.runs > secondInnings.runs) {
     const margin = firstInnings.runs - secondInnings.runs;
-    return `${prefix}${firstTeamName} won by ${margin} run${margin === 1 ? "" : "s"}`;
+    return `${prefix}${firstTeamName} won by ${runMarginText(margin)}`;
   }
 
   return isSuperOver ? "Super Over tied" : "Match tied";
@@ -372,23 +412,20 @@ function getMatchResult(match) {
     return getLimitedPairResult(match, lastCompletedPairStart);
   }
 
-  if (match.format === "limitedDouble") {
-    if (match.innings.length > 4 && match.innings.length % 2 === 0) {
-      return getLimitedPairResult(match, match.innings.length - 2);
-    }
-    const a = teamTotal(match, "a");
-    const b = teamTotal(match, "b");
-    if (a === b) return "Match tied";
-    const winnerId = a > b ? "a" : "b";
-    const winner = match.teams[winnerId].name;
-    return `${winner} won by ${Math.abs(a - b)} run${Math.abs(a - b) === 1 ? "" : "s"}`;
+  if (match.format === "limitedDouble" && match.innings.length > 4 && match.innings.length % 2 === 0) {
+    return getLimitedPairResult(match, match.innings.length - 2);
   }
 
   const a = teamTotal(match, "a");
   const b = teamTotal(match, "b");
   if (a === b) return "Match tied";
-  const winner = a > b ? match.teams.a.name : match.teams.b.name;
-  return `${winner} won by ${Math.abs(a - b)} run${Math.abs(a - b) === 1 ? "" : "s"}`;
+  const winnerId = a > b ? "a" : "b";
+  const winner = match.teams[winnerId].name;
+  const margin = runMarginText(Math.abs(a - b));
+  if (isInningsVictory(match)) return `${winner} won by an innings and ${margin}`;
+  const fourthInnings = match.innings[3];
+  if (fourthInnings?.battingTeam === winnerId) return wicketWinText(match, fourthInnings);
+  return `${winner} won by ${margin}`;
 }
 function getWicketMeta(key) {
   return wicketTypes.find((w) => w.key === key) || wicketTypes[0];
@@ -479,12 +516,29 @@ function makeInnings({ battingTeam, bowlingTeam, oversLimit, teams }) {
     lastCompletedOverBowler: "",
   };
 }
+
+function getDefaultInningsSetup(match) {
+  const inn = match.innings[match.currentInningsIndex];
+  const batters = match.teams[inn.battingTeam].players;
+  const bowlers = match.teams[inn.bowlingTeam].players;
+  return {
+    striker: batters[0]?.name || "",
+    nonStriker: batters[1]?.name || "",
+    bowler: bowlers[0]?.name || "",
+  };
+}
+
 function scoreText(e) {
-  if (e.type === "wd") return "Wd";
+  if (e.type === "wd") return e.runs ? `Wd+${e.runs}` : "Wd";
   if (e.type === "nb") return e.runs ? `Nb+${e.runs}` : "Nb";
+  if (e.type === "nbBye") return e.runs ? `Nb+${e.runs}B` : "Nb";
+  if (e.type === "nbLegBye") return e.runs ? `Nb+${e.runs}Lb` : "Nb";
   if (e.type === "bye") return `B+${e.runs}`;
   if (e.type === "legBye") return `Lb+${e.runs}`;
-  if (e.type === "runout") return `${e.runs || 0}+RO`;
+  if (e.type === "runout") {
+    const chip = runOutDeliveries.find(({ type }) => type === e.delivery)?.chip;
+    return `${e.totalRuns ?? e.runs ?? 0}+RO${chip ? ` (${chip})` : ""}`;
+  }
   if (e.type === "wicket") return "W";
   return e.runs === 0 ? "•" : String(e.runs);
 }
@@ -534,8 +588,10 @@ function PlayerCard({
   return (
     <div
       draggable
-      onClick={() => onSelectPlayer?.(player.id)}
-      onTouchStart={() => onSelectPlayer?.(player.id)}
+      onClick={(event) => {
+        event.stopPropagation();
+        onSelectPlayer?.(player.id);
+      }}
       onDragStart={(e) => e.dataTransfer.setData("playerId", player.id)}
       className={`w-full rounded-3xl px-5 py-5 text-white ring-1 shadow-lg cursor-pointer transition ${
         selected
@@ -980,6 +1036,9 @@ export default function ModernCricketScoringApp() {
   const [wicketFielder, setWicketFielder] = useState("");
   const [wicketOutBatter, setWicketOutBatter] = useState("striker");
   const [wicketNextBatter, setWicketNextBatter] = useState("");
+  const [runOutDelivery, setRunOutDelivery] = useState("run");
+  const [runOutRuns, setRunOutRuns] = useState("0");
+  const [runOutCrossed, setRunOutCrossed] = useState(false);
   const [inningsSetupForm, setInningsSetupForm] = useState({
     striker: "",
     nonStriker: "",
@@ -1026,6 +1085,9 @@ export default function ModernCricketScoringApp() {
       if (parsed?.match) {
         setMatch(parsed.match);
         setScreen(parsed.screen || "match");
+        if (parsed.screen === "inningsSetup") {
+          setInningsSetupForm(getDefaultInningsSetup(parsed.match));
+        }
         setTab(parsed.tab || "score");
         setSelectedScorecardInningsIndex(
           parsed.selectedScorecardInningsIndex || 0,
@@ -1098,50 +1160,31 @@ export default function ModernCricketScoringApp() {
     : null;
   const target = getTarget(match);
   const matchOver = match?.status === "completed";
+  const inningsOver = Boolean(
+    currentInnings && !matchOver &&
+    (isInningsExhausted(match, currentInnings) || (target && currentInnings.runs >= target)),
+  );
   const babyDecisionPending = Boolean(
+    !inningsOver && !matchOver &&
     currentInnings?.currentOverIsBaby && currentInnings.currentOverBalls === 3,
   );
-  const ballsLeft = useMemo(() => {
-    if (!currentInnings?.oversLimit) return Infinity;
-    const full = Math.max(
-      currentInnings.oversLimit - currentInnings.completedOvers - 1,
-      0,
-    );
-    return Math.max(
-      currentInnings.currentOverTarget -
-        currentInnings.currentOverBalls +
-        full * 6,
-      0,
-    );
-  }, [currentInnings]);
-  const inningsOver = useMemo(() => {
-    if (!currentInnings || matchOver || babyDecisionPending) return false;
-    const allOut =
-      currentInnings.wickets >=
-      getWicketLimitForTeam(match, currentInnings.battingTeam);
-    const oversDone =
-      Boolean(currentInnings.oversLimit) &&
-      currentInnings.completedOvers >= currentInnings.oversLimit;
-    const chased = target && currentInnings.runs >= target;
-    return allOut || oversDone || chased || Boolean(currentInnings.declared);
-  }, [currentInnings, target, matchOver, babyDecisionPending]);
+  const ballsLeft = currentInnings?.oversLimit
+    ? Math.max((currentInnings.oversLimit - currentInnings.completedOvers) * 6 - currentInnings.currentOverBalls, 0)
+    : Infinity;
   const maxInnings = match ? match.maxInnings || match.inningsPerTeam * 2 : 2;
-  const hasNextInnings = match
-    ? match.currentInningsIndex + 1 < maxInnings
-    : false;
+  const hasNextInnings = Boolean(
+    match && match.currentInningsIndex + 1 < maxInnings && !isInningsVictory(match),
+  );
   const canOfferSuperOver = Boolean(
     match &&
       match.format !== "test" &&
       inningsOver &&
-      !matchOver &&
       !hasNextInnings &&
-      currentInnings &&
-      (match.innings.length > maxInnings
-        ? match.currentInningsIndex % 2 === 1 &&
-          match.innings[match.currentInningsIndex - 1]?.runs === currentInnings.runs
+      (currentInnings.isSuperOver
+        ? target && currentInnings.runs === target - 1
         : teamTotal(match, "a") === teamTotal(match, "b")),
   );
-  const resultText = match?.result || getMatchResult(match);
+  const resultText = getMatchResult(match) || match?.result;
   const allMatchPlayers = match
     ? [...match.teams.a.players, ...match.teams.b.players]
     : [];
@@ -1173,11 +1216,20 @@ export default function ModernCricketScoringApp() {
     }
     return "";
   }, [playerLists, selectedSetupPlayerId]);
-  const canStart = playerLists.a.length >= 1 && playerLists.b.length >= 1;
+  const canStart = playerLists.a.length >= 2 && playerLists.b.length >= 2;
   const isLastManNow =
     match && currentInnings
       ? isLastManStandingInInnings(match, currentInnings)
       : false;
+  const needsBatters = !currentInnings?.striker || (!currentInnings?.nonStriker && !isLastManNow);
+  const scoringDisabled =
+    publicMode || inningsOver || matchOver || babyDecisionPending || needsBatters || !currentInnings?.bowler;
+  const enteredRunOutRuns = runOutRuns === "" ? NaN : Number(runOutRuns);
+  const validRunOutRuns = Number.isSafeInteger(enteredRunOutRuns) && enteredRunOutRuns >= 0;
+  const runOutWinsChase = Boolean(
+    currentInnings && wicketType === "run_out" && validRunOutRuns &&
+    getRunOutWinningRuns(currentInnings, target, runOutDelivery, enteredRunOutRuns) !== null,
+  );
   const canChangeBowler = currentInnings
     ? currentInnings.currentOverBalls === 0 || babyDecisionPending
     : false;
@@ -1280,18 +1332,42 @@ export default function ModernCricketScoringApp() {
     if (!inn.batterOrder.includes(name)) inn.batterOrder.push(name);
   }
 
-  function prepareInningsSetupForm(nextMatch) {
-    const inn = nextMatch.innings[nextMatch.currentInningsIndex];
-    const batters = nextMatch.teams[inn.battingTeam].players;
-    const bowlers = nextMatch.teams[inn.bowlingTeam].players;
-    setInningsSetupForm({
-      striker: batters[0]?.name || "",
-      nonStriker: batters[1]?.name || "",
-      bowler:
-        bowlers.find((p) => p.name !== inn.lastCompletedOverBowler)?.name ||
-        bowlers[0]?.name ||
-        "",
-    });
+  function openInningsSetup(nextMatch) {
+    setMatch(nextMatch);
+    setInningsSetupForm(getDefaultInningsSetup(nextMatch));
+    setWicketPanelOpen(false);
+    setScreen("inningsSetup");
+    setTab("score");
+    setSelectedScorecardInningsIndex(nextMatch.currentInningsIndex);
+  }
+
+  function backFromInningsSetup() {
+    if (history.length) {
+      undo();
+      return;
+    }
+    if (currentInnings.balls || currentInnings.runs || currentInnings.wickets || currentInnings.timeline?.length) {
+      setScreen("match");
+      return;
+    }
+    if (match.currentInningsIndex === 0) {
+      setScreen("toss");
+      return;
+    }
+
+    // A reloaded setup has no in-memory history. Discard its unstarted innings.
+    const previous = structuredClone(match);
+    const pendingInnings = previous.innings.pop();
+    previous.currentInningsIndex -= 1;
+    if (pendingInnings.isSuperOver && match.currentInningsIndex % 2 === 0) {
+      previous.superOversPlayed = Math.max((previous.superOversPlayed || 1) - 1, 0);
+      previous.maxInnings = previous.innings.length;
+    }
+    if (previous.currentInningsIndex === 1) previous.followOnEnforced = false;
+    setMatch(previous);
+    setSelectedScorecardInningsIndex(previous.currentInningsIndex);
+    setScreen("match");
+    setTab("score");
   }
 
   function startInningsWithSelectedPlayers() {
@@ -1310,7 +1386,6 @@ export default function ModernCricketScoringApp() {
       const bowlingPlayers = next.teams[inn.bowlingTeam].players;
       inn.striker = striker;
       inn.nonStriker = nonStriker;
-      inn.batterOrder = [];
       addBatterToOrder(inn, striker);
       addBatterToOrder(inn, nonStriker);
       inn.bowler = bowler;
@@ -1339,7 +1414,7 @@ export default function ModernCricketScoringApp() {
     });
   }
 
-  function replaceOutBatter(inn, next, outName, nextBatterName) {
+  function replaceOutBatter(inn, next, outName, nextBatterName, keepEnds) {
     if (!outName) return;
     if (nextBatterName) {
       if (inn.striker === outName) inn.striker = nextBatterName;
@@ -1355,7 +1430,7 @@ export default function ModernCricketScoringApp() {
     }
 
     if (inn.striker === outName) {
-      bringNextBatter(inn, next, outName);
+      bringNextBatter(inn, next, outName, keepEnds);
       return;
     }
 
@@ -1382,7 +1457,7 @@ export default function ModernCricketScoringApp() {
           extra: true,
           extraFor: extraBaseName,
         };
-        swapStrike(inn, next);
+        if (!keepEnds) swapStrike(inn, next);
       } else {
         inn.nonStriker = "";
       }
@@ -1394,6 +1469,9 @@ export default function ModernCricketScoringApp() {
     setWicketFielder("");
     setWicketOutBatter("striker");
     setWicketNextBatter(getBenchBatters()[0]?.name || "");
+    setRunOutDelivery("run");
+    setRunOutRuns("0");
+    setRunOutCrossed(false);
     setWicketPanelOpen(true);
   }
 
@@ -1454,6 +1532,7 @@ export default function ModernCricketScoringApp() {
     setScreen("toss");
   }
   function confirmTossAndStartMatch() {
+    if (!canStart) return;
     const teams = {
       a: {
         id: "a",
@@ -1474,12 +1553,7 @@ export default function ModernCricketScoringApp() {
       oversLimit,
       teams,
     });
-    setInningsSetupForm({
-      striker: teams[config.battingFirst].players[0]?.name || "",
-      nonStriker: teams[config.battingFirst].players[1]?.name || "",
-      bowler: teams[otherTeam(config.battingFirst)].players[0]?.name || "",
-    });
-    setMatch({
+    openInningsSetup({
       id: uid(),
       name: config.matchName.trim() || "RCC Match",
       createdAt: new Date().toISOString(),
@@ -1502,18 +1576,22 @@ export default function ModernCricketScoringApp() {
     setHistory([]);
     setCopied(false);
     setPublicMode(false);
-    setScreen("inningsSetup");
-    setTab("score");
-    setSelectedScorecardInningsIndex(0);
     setManOfMatch("");
   }
   function snapshot() {
-    setHistory((h) => [...h.slice(-49), JSON.stringify(match)]);
+    const save = JSON.stringify({ match, screen, tab, inningsSetupForm, selectedScorecardInningsIndex });
+    setHistory((h) => [...h.slice(-49), save]);
   }
   function undo() {
     const last = history[history.length - 1];
     if (!last) return;
-    setMatch(JSON.parse(last));
+    const previous = JSON.parse(last);
+    setMatch(previous.match);
+    setScreen(previous.screen);
+    setTab(previous.tab);
+    setInningsSetupForm(previous.inningsSetupForm);
+    setSelectedScorecardInningsIndex(previous.selectedScorecardInningsIndex);
+    setWicketPanelOpen(false);
     setHistory((h) => h.slice(0, -1));
   }
   function updateCurrentInnings(fn) {
@@ -1613,7 +1691,7 @@ export default function ModernCricketScoringApp() {
       inn.babyOverDone = false;
     });
   }
-  function bringNextBatter(inn, next, outName) {
+  function bringNextBatter(inn, next, outName, keepEnds) {
     const nextBatter = next.teams[inn.battingTeam].players[inn.nextBatterIndex];
     if (nextBatter) {
       inn.striker = nextBatter.name;
@@ -1638,7 +1716,7 @@ export default function ModernCricketScoringApp() {
         extra: true,
         extraFor: extraBaseName,
       };
-      swapStrike(inn, next);
+      if (!keepEnds) swapStrike(inn, next);
       return;
     }
     if (
@@ -1651,37 +1729,40 @@ export default function ModernCricketScoringApp() {
       return;
     }
   }
-  function applyScore(type, runs = 0, wicketInfo = null) {
-    if (
-      !match ||
-      publicMode ||
-      inningsOver ||
-      matchOver ||
-      babyDecisionPending ||
-      !currentInnings?.bowler
-    )
-      return;
+  function applyScore(type, enteredRuns = 0, wicketInfo = null) {
+    if (scoringDisabled) return;
 
     snapshot();
     updateCurrentInnings((inn, next) => {
       const striker = inn.striker;
       addBatterToOrder(inn, striker);
       const bowler = inn.bowler;
-      const isLegal = !["wd", "nb"].includes(type);
-      const isWicket = type === "wicket" || type === "runout";
-      const wicketTypeKey = type === "runout" ? "run_out" : wicketInfo?.type;
+      const enteredRunOut = type === "runout";
+      const delivery = enteredRunOut ? wicketInfo.delivery : type;
+      // Once the penalty or completed runs win the chase, the wicket cannot fall.
+      const winningRuns = enteredRunOut
+        ? getRunOutWinningRuns(inn, getTarget(next), delivery, enteredRuns)
+        : null;
+      const runs = winningRuns ?? enteredRuns;
+      const isRunOut = enteredRunOut && winningRuns === null;
+      const isWide = delivery === "wd";
+      const isNoBall = ["nb", "nbBye", "nbLegBye"].includes(delivery);
+      const isBye = ["bye", "nbBye"].includes(delivery);
+      const isLegBye = ["legBye", "nbLegBye"].includes(delivery);
+      const isLegal = !isWide && !isNoBall;
+      const isWicket = type === "wicket" || isRunOut;
+      const wicketTypeKey = isWicket ? wicketInfo?.type : "";
       const meta = isWicket ? getWicketMeta(wicketTypeKey) : null;
       const outBatter = isWicket ? wicketInfo?.outBatter || striker : "";
       const nextBatterName = wicketInfo?.nextBatter || "";
-      const battingRuns =
-        type === "run" || type === "nb" || type === "runout" ? runs : 0;
-      const extraRuns =
-        type === "wd" || type === "nb"
-          ? 1
-          : ["bye", "legBye"].includes(type)
-            ? runs
-            : 0;
-      const totalRuns = battingRuns + extraRuns;
+      const isBatRuns = delivery === "run" || delivery === "nb";
+      const battingRuns = isBatRuns ? runs : 0;
+      const wideRuns = isWide ? 1 + runs : 0;
+      const noBallRuns = isNoBall ? 1 : 0;
+      const byeRuns = isBye ? runs : 0;
+      const legByeRuns = isLegBye ? runs : 0;
+      const bowlerRuns = battingRuns + wideRuns + noBallRuns;
+      const totalRuns = bowlerRuns + byeRuns + legByeRuns;
       const batterBeforeRuns = striker && inn.batStats[striker] ? inn.batStats[striker].runs || 0 : 0;
       const bowlerBeforeWickets = bowler && inn.bowlStats[bowler] ? inn.bowlStats[bowler].wickets || 0 : 0;
       const partnershipBeforeRuns = Number(inn.partnershipRuns || 0);
@@ -1689,14 +1770,14 @@ export default function ModernCricketScoringApp() {
 
       inn.runs += totalRuns;
       inn.partnershipRuns = Number(inn.partnershipRuns || 0) + totalRuns;
-      if (isLegal || type === "nb") {
+      if (isLegal || isNoBall) {
         inn.partnershipBalls = Number(inn.partnershipBalls || 0) + 1;
       }
 
-      if (type === "wd") inn.extras.wd += 1;
-      if (type === "nb") inn.extras.nb += 1;
-      if (type === "bye") inn.extras.b += runs;
-      if (type === "legBye") inn.extras.lb += runs;
+      inn.extras.wd += wideRuns;
+      inn.extras.nb += noBallRuns;
+      inn.extras.b += byeRuns;
+      inn.extras.lb += legByeRuns;
 
       if (isLegal) {
         inn.balls += 1;
@@ -1704,30 +1785,18 @@ export default function ModernCricketScoringApp() {
       }
 
       if (bowler && inn.bowlStats[bowler]) {
-        if (!["bye", "legBye"].includes(type))
-          inn.bowlStats[bowler].runs += totalRuns;
+        inn.bowlStats[bowler].runs += bowlerRuns;
         if (isLegal) inn.bowlStats[bowler].balls += 1;
-        if (type === "wd") inn.bowlStats[bowler].wides += 1;
-        if (type === "nb") inn.bowlStats[bowler].noBalls += 1;
+        inn.bowlStats[bowler].wides += wideRuns;
+        inn.bowlStats[bowler].noBalls += noBallRuns;
         if (isWicket && meta?.bowlerCredit) inn.bowlStats[bowler].wickets += 1;
       }
 
-      if (striker && inn.batStats[striker]) {
-        if (type === "run" || type === "runout") {
-          inn.batStats[striker].runs += battingRuns;
-          inn.batStats[striker].balls += 1;
-          if (runs === 4) inn.batStats[striker].fours += 1;
-          if (runs === 6) inn.batStats[striker].sixes += 1;
-        }
-
-        if (type === "nb") {
-          inn.batStats[striker].runs += battingRuns;
-          inn.batStats[striker].balls += 1;
-          if (runs === 4) inn.batStats[striker].fours += 1;
-          if (runs === 6) inn.batStats[striker].sixes += 1;
-        }
-
-        if (["bye", "legBye"].includes(type)) inn.batStats[striker].balls += 1;
+      if (striker && inn.batStats[striker] && (isBatRuns || isBye || isLegBye)) {
+        inn.batStats[striker].runs += battingRuns;
+        inn.batStats[striker].balls += 1;
+        if (!enteredRunOut && battingRuns === 4) inn.batStats[striker].fours += 1;
+        if (!enteredRunOut && battingRuns === 6) inn.batStats[striker].sixes += 1;
       }
 
       if (isWicket && outBatter && inn.batStats[outBatter]) {
@@ -1744,17 +1813,14 @@ export default function ModernCricketScoringApp() {
           inn.dismissedOrder.push(outBatter);
       }
 
-      const completedRunStrikeChange =
-        ["run", "bye", "legBye", "nb", "runout"].includes(type) &&
-        runs % 2 === 1;
-
-      if (isWicket && type === "runout" && completedRunStrikeChange) {
-        swapStrike(inn, next);
-      }
+      // Crossing on the unfinished run changes ends without adding a run.
+      const crossings = runs + Number(isRunOut && wicketInfo.crossed);
+      const strikeChange = crossings % 2 === 1;
 
       if (isWicket) {
+        if (isRunOut && strikeChange) swapStrike(inn, next);
         inn.wickets += 1;
-        replaceOutBatter(inn, next, outBatter, nextBatterName);
+        replaceOutBatter(inn, next, outBatter, nextBatterName, isRunOut);
       }
 
       if (!Array.isArray(inn.milestones)) inn.milestones = [];
@@ -1797,15 +1863,16 @@ export default function ModernCricketScoringApp() {
 
       const event = {
         id: uid(),
-        type,
-        runs: battingRuns || runs,
+        type: enteredRunOut && !isRunOut ? delivery : type,
+        runs,
         totalRuns,
         ball: `${inn.completedOvers}.${isLegal ? inn.currentOverBalls : `${inn.currentOverBalls}*`}`,
         striker,
         bowler,
         wicketType: wicketTypeKey || "",
-        fielder: wicketInfo?.fielder || "",
+        fielder: isWicket ? wicketInfo?.fielder || "" : "",
         outBatter,
+        ...(isRunOut ? { delivery } : {}),
         at: new Date().toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
@@ -1822,67 +1889,45 @@ export default function ModernCricketScoringApp() {
       const overDone = isLegal && inn.currentOverBalls >= inn.currentOverTarget;
 
       if (overDone && !babyPause) {
-        if (!isWicket && completedRunStrikeChange) swapStrike(inn, next);
+        if (!isWicket && strikeChange) swapStrike(inn, next);
         completeOver(inn, next);
-      } else if (!isWicket && completedRunStrikeChange) {
+      } else if (!isWicket && strikeChange) {
         swapStrike(inn, next);
       }
     });
   }
 
-  function applyRunOutWithRuns(runs = 0) {
-    const meta = getWicketMeta("run_out");
-    const outBatterName =
-      wicketOutBatter === "nonStriker"
-        ? currentInnings?.nonStriker
-        : currentInnings?.striker;
-
-    if (meta.needsFielder && !wicketFielder) {
-      alert("Select fielder for run out.");
-      return;
-    }
-    if (wicketNeedsNextBatter() && !wicketNextBatter) {
-      alert("Choose the next batter.");
-      return;
-    }
-
-    applyScore("runout", runs, {
-      type: "run_out",
-      fielder: wicketFielder,
-      outBatter: outBatterName,
-      nextBatter: wicketNextBatter,
-    });
-    setWicketPanelOpen(false);
-    setWicketFielder("");
-    setWicketNextBatter("");
-    setWicketOutBatter("striker");
-    setWicketType("bowled");
-  }
-
   function submitWicket() {
+    if (scoringDisabled) return;
+    const isRunOut = wicketType === "run_out";
+    if (isRunOut && !validRunOutRuns) {
+      alert("Enter a whole number of completed runs, zero or more.");
+      return;
+    }
     const meta = getWicketMeta(wicketType);
     if (meta.requiresLbw && !match?.rules?.lbw) return;
     if (wicketType === "caught" && wicketFielder === currentInnings?.bowler)
       return;
-    if (meta.needsFielder && !wicketFielder) {
+    if (meta.needsFielder && !wicketFielder && !runOutWinsChase) {
       alert("Select fielder for this wicket.");
       return;
     }
-    if (wicketNeedsNextBatter() && !wicketNextBatter) {
+    if (wicketNeedsNextBatter() && !wicketNextBatter && !runOutWinsChase) {
       alert("Choose the next batter.");
       return;
     }
 
-    if (wicketType === "run_out") {
-      applyRunOutWithRuns(0);
-      return;
-    }
-
-    applyScore("wicket", 0, {
+    const runs = isRunOut ? enteredRunOutRuns : 0;
+    const outBatter = isRunOut && wicketOutBatter === "nonStriker"
+      ? currentInnings?.nonStriker
+      : currentInnings?.striker;
+    applyScore(isRunOut ? "runout" : "wicket", runs, {
       type: wicketType,
       fielder: wicketFielder,
-      outBatter: currentInnings?.striker,
+      outBatter,
       nextBatter: wicketNextBatter,
+      delivery: runOutDelivery,
+      crossed: !isLastManNow && runOutCrossed,
     });
     setWicketPanelOpen(false);
     setWicketFielder("");
@@ -1893,12 +1938,17 @@ export default function ModernCricketScoringApp() {
   function addPlayerDuringMatch() {
     const name = cleanName(midMatchPlayer);
     if (!match || publicMode || !name) return;
+    const nameKey = name.toLowerCase();
+    const existing = allMatchPlayers.find((player) => player.name.toLowerCase() === nameKey);
+    if (existing) {
+      alert(`${existing.name} is already on a team in this match.`);
+      return;
+    }
     snapshot();
     setMatch((prev) => {
       const next = structuredClone(prev);
       const teamId = midMatchTeam === "b" ? "b" : "a";
-      const exists = next.teams[teamId].players.some((p) => p.name.toLowerCase() === name.toLowerCase());
-      if (!exists) next.teams[teamId].players.push(makePlayer(name));
+      next.teams[teamId].players.push(makePlayer(name));
       next.innings.forEach((inn) => {
         if (inn.battingTeam === teamId && !inn.batStats[name]) {
           inn.batStats[name] = { runs: 0, balls: 0, fours: 0, sixes: 0, out: false, dismissal: "", extra: false };
@@ -1914,98 +1964,52 @@ export default function ModernCricketScoringApp() {
   }
 
   function startNextInnings(options = {}) {
-    if (!match || publicMode || matchOver || !hasNextInnings) return;
+    if (!match || publicMode || !inningsOver || !hasNextInnings) return;
     snapshot();
-    let setupForm = { striker: "", nonStriker: "", bowler: "" };
-    setMatch((prev) => {
-      const next = structuredClone(prev);
-      if (options.followOn) next.followOnEnforced = true;
-      const nextIndex = next.currentInningsIndex + 1;
-      const order = getBattingOrder(next);
-      const previousBattingTeam = next.innings[next.currentInningsIndex]?.battingTeam;
-      let battingTeam;
-
-      if (next.innings[next.currentInningsIndex]?.isSuperOver) {
-        battingTeam = otherTeam(previousBattingTeam || next.battingFirst);
-      } else if (isDoubleInningsFormat(next.format)) {
-        battingTeam =
-          order[nextIndex] ||
-          otherTeam(previousBattingTeam || next.battingFirst);
-      } else {
-        // Normal 2nd innings and Super Over chase innings: other team bats.
-        battingTeam = otherTeam(previousBattingTeam || next.battingFirst);
-      }
-
-      const bowlingTeam = otherTeam(battingTeam);
-      const previousWasSuperOver = Boolean(next.innings[next.currentInningsIndex]?.isSuperOver);
-      const oversLimit =
-        next.format === "test" && !previousWasSuperOver
-          ? null
-          : previousWasSuperOver || nextIndex >= (next.maxInnings || 2)
-            ? 1
-            : next.innings[0]?.oversLimit || Number(config.overs || 1);
-      const nextInnings = makeInnings({
-        battingTeam,
-        bowlingTeam,
-        oversLimit,
-        teams: next.teams,
-      });
-      if (previousWasSuperOver) {
-        nextInnings.isSuperOver = true;
-        nextInnings.superOverNumber = next.superOversPlayed || 1;
-      }
-      next.innings.push(nextInnings);
-      next.currentInningsIndex = nextIndex;
-      setupForm = {
-        striker: next.teams[battingTeam].players[0]?.name || "",
-        nonStriker: next.teams[battingTeam].players[1]?.name || "",
-        bowler: next.teams[bowlingTeam].players[0]?.name || "",
-      };
-      return next;
+    const next = structuredClone(match);
+    if (options.followOn) next.followOnEnforced = true;
+    const nextIndex = match.currentInningsIndex + 1;
+    const battingTeam = currentInnings.isSuperOver
+      ? otherTeam(currentInnings.battingTeam)
+      : getBattingOrder(next)[nextIndex] || otherTeam(currentInnings.battingTeam);
+    const oversLimit = currentInnings.isSuperOver
+      ? 1
+      : next.format === "test"
+        ? null
+        : next.innings[0]?.oversLimit || Number(config.overs || 1);
+    const nextInnings = makeInnings({
+      battingTeam,
+      bowlingTeam: otherTeam(battingTeam),
+      oversLimit,
+      teams: next.teams,
     });
-    setInningsSetupForm(setupForm);
-    setScreen("inningsSetup");
-    setTab("score");
-    setSelectedScorecardInningsIndex(match.currentInningsIndex + 1);
+    if (currentInnings.isSuperOver) {
+      nextInnings.isSuperOver = true;
+      nextInnings.superOverNumber = currentInnings.superOverNumber || next.superOversPlayed || 1;
+    }
+    next.innings.push(nextInnings);
+    next.currentInningsIndex = nextIndex;
+    openInningsSetup(next);
   }
 
   function startSuperOver() {
     if (!match || publicMode || matchOver || !canOfferSuperOver) return;
     snapshot();
-    let setupForm = { striker: "", nonStriker: "", bowler: "" };
-    let newIndex = match.currentInningsIndex + 1;
-
-    setMatch((prev) => {
-      const next = structuredClone(prev);
-      newIndex = next.currentInningsIndex + 1;
-      const previousInnings = next.innings[next.currentInningsIndex];
-      const battingTeam = previousInnings?.battingTeam || next.battingFirst;
-      const bowlingTeam = otherTeam(battingTeam);
-      next.maxInnings = Math.max(next.maxInnings || 2, newIndex + 2);
-      next.superOversPlayed = (next.superOversPlayed || 0) + 1;
-      next.innings.push({
-        ...makeInnings({
-          battingTeam,
-          bowlingTeam,
-          oversLimit: 1,
-          teams: next.teams,
-        }),
-        isSuperOver: true,
-        superOverNumber: next.superOversPlayed,
-      });
-      next.currentInningsIndex = newIndex;
-      setupForm = {
-        striker: next.teams[battingTeam].players[0]?.name || "",
-        nonStriker: next.teams[battingTeam].players[1]?.name || "",
-        bowler: next.teams[bowlingTeam].players[0]?.name || "",
-      };
-      return next;
+    const next = structuredClone(match);
+    next.currentInningsIndex += 1;
+    next.maxInnings = Math.max(next.maxInnings || 2, next.currentInningsIndex + 2);
+    next.superOversPlayed = (next.superOversPlayed || 0) + 1;
+    next.innings.push({
+      ...makeInnings({
+        battingTeam: currentInnings.battingTeam,
+        bowlingTeam: currentInnings.bowlingTeam,
+        oversLimit: 1,
+        teams: next.teams,
+      }),
+      isSuperOver: true,
+      superOverNumber: next.superOversPlayed,
     });
-
-    setInningsSetupForm(setupForm);
-    setScreen("inningsSetup");
-    setTab("score");
-    setSelectedScorecardInningsIndex(newIndex);
+    openInningsSetup(next);
   }
 
   function declareInnings() {
@@ -2383,7 +2387,7 @@ export default function ModernCricketScoringApp() {
     lines.push("");
 
     if (sourceMatch.status === "completed") {
-      lines.push(`Result: ${sourceMatch.result || getMatchResult(sourceMatch)}`);
+      lines.push(`Result: ${getMatchResult(sourceMatch) || sourceMatch.result}`);
     } else if (activeInnings) {
       const teamName = sourceMatch.teams[activeInnings.battingTeam]?.name || "Team";
       lines.push(
@@ -2623,7 +2627,7 @@ export default function ModernCricketScoringApp() {
 
     ctx.fillStyle = "#B9FFF3";
     ctx.font = "900 28px Arial, sans-serif";
-    ctx.fillText(truncateText(ctx, `Result: ${match.status === "completed" ? match.result || getMatchResult(match) : resultText || "Match in progress"}`, width - 144), 72, 232);
+    ctx.fillText(truncateText(ctx, `Result: ${resultText || "Match in progress"}`, width - 144), 72, 232);
 
     let y = 270;
     const blockX = 64;
@@ -3122,7 +3126,7 @@ export default function ModernCricketScoringApp() {
                     </h2>
                     {!canStart && (
                       <p className="mt-2 text-amber-500 font-bold">
-                        Add at least one player to both teams.
+                        Add at least two players to each team.
                       </p>
                     )}
                   </div>
@@ -3246,9 +3250,7 @@ export default function ModernCricketScoringApp() {
                 <Play size={18} /> Start innings
               </button>
               <button
-                onClick={() =>
-                  setScreen(match.currentInningsIndex === 0 ? "toss" : "match")
-                }
+                onClick={backFromInningsSetup}
                 className="rounded-2xl bg-[#242424] px-6 py-4 font-bold"
               >
                 Back
@@ -3581,7 +3583,18 @@ export default function ModernCricketScoringApp() {
                         </div>
                       </div>
                     </div>
-                    {!currentInnings.bowler && !inningsOver && !matchOver && (
+                    {needsBatters && !publicMode && !inningsOver && !matchOver && (
+                      <button
+                        onClick={() => {
+                          snapshot();
+                          openInningsSetup(match);
+                        }}
+                        className="mb-4 rounded-2xl bg-[#00C2A8] px-4 py-3 font-black text-[#06110F]"
+                      >
+                        Choose batting openers
+                      </button>
+                    )}
+                    {!needsBatters && !currentInnings.bowler && !inningsOver && !matchOver && (
                       <div className="mb-4 rounded-3xl bg-amber-50 p-4 text-amber-900 ring-1 ring-amber-100">
                         <p className="font-black">
                           Choose bowler for this over
@@ -3631,7 +3644,7 @@ export default function ModernCricketScoringApp() {
                         </div>
                       </div>
                     )}
-                    {currentInnings.currentOverIsBaby && !babyDecisionPending && (
+                    {currentInnings.currentOverIsBaby && !babyDecisionPending && !inningsOver && !matchOver && (
                       <div className="mb-4 rounded-3xl bg-[#E91E63]/15 p-4 text-[#FFB3D1] font-semibold ring-1 ring-[#E91E63]/40 shadow-lg">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div>
@@ -3723,13 +3736,7 @@ export default function ModernCricketScoringApp() {
                       {[0, 1, 2, 3, 4, 6].map((r) => (
                         <button
                           key={r}
-                          disabled={
-                            publicMode ||
-                            inningsOver ||
-                            matchOver ||
-                            babyDecisionPending ||
-                            !currentInnings.bowler
-                          }
+                          disabled={scoringDisabled}
                           onClick={() => applyScore("run", r)}
                           className={`aspect-square rounded-3xl text-white text-3xl font-black shadow disabled:opacity-35 ${r === 6 ? "bg-[#1D4ED8]" : r === 4 ? "bg-[#38BDF8]" : "bg-[#181818]"}`}
                         >
@@ -3737,26 +3744,14 @@ export default function ModernCricketScoringApp() {
                         </button>
                       ))}
                       <button
-                        disabled={
-                          publicMode ||
-                          inningsOver ||
-                          matchOver ||
-                          babyDecisionPending ||
-                          !currentInnings.bowler
-                        }
+                        disabled={scoringDisabled}
                         onClick={openWicketPanel}
                         className="aspect-square rounded-[2rem] bg-[#C1121F] text-white text-4xl font-black shadow-lg active:scale-95 transition"
                       >
                         W
                       </button>
                       <button
-                        disabled={
-                          publicMode ||
-                          inningsOver ||
-                          matchOver ||
-                          babyDecisionPending ||
-                          !currentInnings.bowler
-                        }
+                        disabled={scoringDisabled}
                         onClick={() => applyScore("wd", 0)}
                         className="aspect-square rounded-3xl bg-[#2D9CDB] text-white text-2xl font-black"
                       >
@@ -3788,7 +3783,7 @@ export default function ModernCricketScoringApp() {
                                 ))}
                             </div>
                           </div>
-                          {getWicketMeta(wicketType).needsFielder && (
+                          {getWicketMeta(wicketType).needsFielder && !runOutWinsChase && (
                             <div>
                               <p className="text-sm font-black text-[#FFB4BA]">Fielder</p>
                               <div className="mt-2 grid grid-cols-2 md:grid-cols-3 gap-2">
@@ -3811,7 +3806,7 @@ export default function ModernCricketScoringApp() {
                             </div>
                           )}
                         </div>
-                        {wicketType === "run_out" && (
+                        {wicketType === "run_out" && !runOutWinsChase && (
                           <div className="mt-4 rounded-2xl bg-[#1E1E1E] p-3 ring-1 ring-[#C1121F]/30">
                             <p className="text-sm font-black text-[#FFB4BA]">
                               Who is out?
@@ -3836,7 +3831,7 @@ export default function ModernCricketScoringApp() {
                             </div>
                           </div>
                         )}
-                        {wicketNeedsNextBatter() && (
+                        {wicketNeedsNextBatter() && !runOutWinsChase && (
                           <div className="mt-4 rounded-2xl bg-[#1E1E1E] p-3 ring-1 ring-[#C1121F]/30">
                             <p className="text-sm font-black text-[#FFB4BA]">
                               Next batter
@@ -3856,37 +3851,64 @@ export default function ModernCricketScoringApp() {
                         )}
                         {wicketType === "run_out" && (
                           <div className="mt-4 rounded-2xl bg-[#1E1E1E] p-3 ring-1 ring-[#C1121F]/30">
-                            <p className="text-sm font-black text-[#FFB4BA]">
-                              Run out with completed runs
-                            </p>
-                            <p className="mt-1 text-xs text-rose-700">
-                              Choose who is out. Completed runs are added before
-                              the wicket.
-                            </p>
-                            <div className="mt-3 grid grid-cols-4 gap-2">
-                              {[0, 1, 2, 3].map((r) => (
-                                <button
-                                  key={r}
-                                  disabled={
-                                    publicMode || inningsOver || matchOver
-                                  }
-                                  onClick={() => applyRunOutWithRuns(r)}
-                                  className="rounded-2xl bg-[#C1121F] px-3 py-3 text-sm font-black text-white disabled:opacity-35"
+                            <div className="grid grid-cols-2 gap-3">
+                              <label className="text-sm font-black text-[#FFB4BA]">
+                                Delivery
+                                <select
+                                  value={runOutDelivery}
+                                  onChange={(event) => setRunOutDelivery(event.target.value)}
+                                  className="mt-2 w-full rounded-2xl bg-[#242424] px-3 py-3 text-[#F5F5F5]"
                                 >
-                                  {r}+RO
-                                </button>
-                              ))}
+                                  {runOutDeliveries
+                                    .filter(({ rule }) => !rule || match.rules[rule])
+                                    .map(({ type, label }) => (
+                                      <option key={type} value={type}>{label}</option>
+                                    ))}
+                                </select>
+                              </label>
+                              <label className="text-sm font-black text-[#FFB4BA]">
+                                Completed runs
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min="0"
+                                  step="1"
+                                  value={runOutRuns}
+                                  onChange={(event) => setRunOutRuns(event.target.value)}
+                                  className="mt-2 w-full rounded-2xl bg-[#242424] px-3 py-3 text-[#F5F5F5]"
+                                />
+                              </label>
                             </div>
+                            {(runOutDelivery === "wd" || runOutDelivery.startsWith("nb")) && (
+                              <p className="mt-2 text-xs text-[#B5B5B5]">
+                                The one-run penalty is added automatically.
+                              </p>
+                            )}
+                            {!isLastManNow && !runOutWinsChase && (
+                              <label className="mt-3 flex items-center gap-2 text-sm text-[#F5F5F5]">
+                                <input
+                                  type="checkbox"
+                                  checked={runOutCrossed}
+                                  onChange={(event) => setRunOutCrossed(event.target.checked)}
+                                  className="h-4 w-4 accent-[#C1121F]"
+                                />
+                                Batters crossed on the unfinished run
+                              </label>
+                            )}
+                            {runOutWinsChase && (
+                              <p className="mt-2 text-sm text-[#F5F5F5]">
+                                The chase ends when the target is reached. Only the winning runs count.
+                              </p>
+                            )}
                           </div>
                         )}
                         <div className="mt-3 flex gap-2">
                           <button
                             onClick={submitWicket}
-                            className="rounded-2xl bg-[#C1121F] text-white px-4 py-3 font-black"
+                            disabled={scoringDisabled}
+                            className="rounded-2xl bg-[#C1121F] text-white px-4 py-3 font-black disabled:opacity-35"
                           >
-                            {wicketType === "run_out"
-                              ? "0 + Run out"
-                              : "Add wicket"}
+                            {runOutWinsChase ? "Record winning runs" : wicketType === "run_out" ? "Add run out" : "Add wicket"}
                           </button>
                           <button
                             onClick={() => setWicketPanelOpen(false)}
@@ -3901,12 +3923,7 @@ export default function ModernCricketScoringApp() {
                       title="No ball + bat runs"
                       buttons={[0, 1, 2, 3, 4, 6]}
                       prefix="Nb"
-                      disabled={
-                        publicMode ||
-                        inningsOver ||
-                        matchOver ||
-                        babyDecisionPending
-                      }
+                      disabled={scoringDisabled}
                       onClick={(r) => applyScore("nb", r)}
                     />
                     {match.rules.byesAllowed && (
@@ -3914,13 +3931,7 @@ export default function ModernCricketScoringApp() {
                         title="Byes"
                         buttons={[1, 2, 3, 4, 6]}
                         prefix="B"
-                        disabled={
-                          publicMode ||
-                          inningsOver ||
-                          matchOver ||
-                          babyDecisionPending ||
-                          !currentInnings.bowler
-                        }
+                        disabled={scoringDisabled}
                         onClick={(r) => applyScore("bye", r)}
                       />
                     )}
@@ -3929,13 +3940,7 @@ export default function ModernCricketScoringApp() {
                         title="Leg byes"
                         buttons={[1, 2, 3, 4, 6]}
                         prefix="Lb"
-                        disabled={
-                          publicMode ||
-                          inningsOver ||
-                          matchOver ||
-                          babyDecisionPending ||
-                          !currentInnings.bowler
-                        }
+                        disabled={scoringDisabled}
                         onClick={(r) => applyScore("legBye", r)}
                       />
                     )}
@@ -4062,7 +4067,10 @@ export default function ModernCricketScoringApp() {
                     >
                       <div>
                         <p className="font-black">
-                          {e.ball} · {scoreText(e)} by {e.striker}
+                          {e.ball} · {scoreText(e)}
+                          {e.type === "runout"
+                            ? e.outBatter && ` · ${e.outBatter} out`
+                            : ` by ${e.striker}`}
                         </p>
                         <p className="text-sm text-[#A3A3A3]">
                           Bowler: {e.bowler}
